@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.1.19-dev – Stabilität (29.11.2026)
+
+- Vollständige Gateway-JSON-Ausgabe und validierte Speicherung großer Konfigurationen.
+- Wiederverbindung ohne alte Transport-Wartezeit, mit Erhalt von Anmeldesperren.
+- Zeitgesteuerter Abbruch langsamer HTTP-Anfragen und bestätigte MQTT-Abonnements mit Wiederholung bei Fehlern.
+- WLAN-Scan im Einrichtungs-AP und geschlossener OTA-HTTP-Fehlerpfad.
+- Analyse, lokale Prüfungen und offene Hardwareabnahme stehen in [Stabilitätsprüfung](docs/stability-review-2026-11-29.md).
+
 ## 0.1.18 – Stable (20.11.2026)
 
 - Gültige Stellaufträge für mehrere Geräte werden begrenzt gepuffert und im HTTP-Worker seriell abgearbeitet.
