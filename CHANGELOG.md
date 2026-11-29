@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.1.19-dev – Stabilität (29.11.2026)
+## 0.1.19 – Stable (29.11.2026)
 
 - Vollständige Gateway-JSON-Ausgabe und validierte Speicherung großer Konfigurationen.
 - Wiederverbindung ohne alte Transport-Wartezeit, mit Erhalt von Anmeldesperren.

@@ -66,3 +66,11 @@ Der lokale ESP32-Build mit ESPHome 2026.10.1 für 0.1.19-dev ist erfolgreich.
 Hardwareprüfungen von WLAN-Ausfall/Wiederkehr, AP-Scan, langsamer FRITZ!Box und
 OTA-Abbruch auf dem ESP stehen noch aus. Die vollständigen früheren Aussetzer
 sind weiterhin nicht allein durch diese Codeprüfung erklärt.
+
+## Freigabe zur Stable-Veröffentlichung
+
+Am 29.11.2026 hat der Betreiber die Veröffentlichung als 0.1.19 im Stable-Kanal
+ausdrücklich beauftragt. Der PR bleibt bis zu seinem Gerätetest offen.
+Die Veröffentlichung ersetzt die oben genannten noch offenen Hardwaretests
+nicht. Tag und Release werden dem geprüften Aufgabenbranch zugeordnet;
+ein Merge nach main ist vor dem Test nicht freigegeben.
