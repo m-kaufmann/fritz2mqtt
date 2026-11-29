@@ -8,6 +8,7 @@
 #include "aha_protocol.h"
 #include "runtime_config.h"
 #include "command_buffer.h"
+#include "mqtt_subscriptions.h"
 #include "http_request_body.h"
 #include "firmware_policy.h"
 #ifdef USE_FRITZ2MQTT_UPDATE
@@ -118,6 +119,8 @@ class FritzboxAha : public PollingComponent, public AsyncWebHandler, public wifi
   uint32_t web_observation_at_ = 0, web_revision_ = 0;
   std::vector<protocol::Thermostat> discovered_, web_devices_;
   std::string web_command_ain_, web_command_message_ = "Bereit", active_command_ain_, csrf_token_;
+  std::atomic<bool> network_recovered_{false};
+  bool protected_backoff_ = false;
   std::atomic<bool> wifi_restart_requested_{false}, network_ready_{false};
   std::atomic<bool> wifi_events_registered_{false}, ip_events_registered_{false};
   std::atomic<uint32_t> last_loop_ms_{0}, max_loop_gap_ms_{0};
@@ -145,7 +148,9 @@ class FritzboxAha : public PollingComponent, public AsyncWebHandler, public wifi
     bool retained = false, duplicate = false;
   };
   esp_mqtt_client_handle_t mqtt_client_ = nullptr;
-  QueueHandle_t mqtt_inputs_ = nullptr;
+  QueueHandle_t mqtt_inputs_ = nullptr, mqtt_ack_queue_ = nullptr;
+  struct MqttAck { int id; bool accepted; };
+  gateway::Subscriptions subscriptions_;
   std::shared_ptr<const gateway::Config> mqtt_config_;
   std::string mqtt_client_id_, mqtt_status_text_ = "Start", mqtt_last_input_ = "Noch keine Nachricht";
   std::atomic<bool> mqtt_connected_{false}, mqtt_test_requested_{false};

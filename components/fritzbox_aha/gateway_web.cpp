@@ -1,4 +1,5 @@
 #include "fritzbox_aha.h"
+#include "gateway_json.h"
 #include "gateway_page.h"
 #include "gateway_icon.h"
 #include "esphome/components/captive_portal/captive_portal.h"
@@ -94,7 +95,7 @@ void FritzboxAha::wifi_loop_() {
   const bool was_connected = network_ready_.exchange(connected);
   // Start only after association AND IP configuration. Do not wait for a poll
   // interval after boot/reconnect, and do not count missing WiFi as an AHA error.
-  if (connected && !was_connected) update();
+  if (connected && !was_connected) { network_recovered_ = true; update(); }
   if (!connected) return;
   xSemaphoreTake(web_mutex_, portMAX_DELAY);
   if (!runtime_config_->wifi_configured && runtime_config_->wifi[0].ssid.empty()) {
@@ -120,7 +121,7 @@ void FritzboxAha::wifi_scan_start_() {
   xSemaphoreGive(web_mutex_);
 
   auto *wifi = wifi::global_wifi_component;
-  if (!wifi->is_connected() || wifi->is_roaming()) {
+  if (wifi->is_roaming()) {
     wifi_scan_finish_({}, "WLAN verbindet sich gerade. Bitte erneut versuchen.");
     return;
   }
@@ -158,7 +159,7 @@ void FritzboxAha::on_wifi_scan_results(const wifi::wifi_scan_vector_t<wifi::WiFi
   cancel_timeout("wifi_scan");
 
   std::vector<WifiScanNetwork> networks;
-  if (wifi::global_wifi_component->is_connected()) {
+  {
     for (const auto &result : results) {
       bool locked = false;
       if (wifi::should_show_scan_entry(results, result, locked))
@@ -182,7 +183,7 @@ void FritzboxAha::wifi_scan_finish_(std::vector<WifiScanNetwork> networks, const
 
 std::string FritzboxAha::wifi_scan_json_() {
   xSemaphoreTake(web_mutex_, portMAX_DELAY);
-  auto body = json::build_json([&](JsonObject root) {
+  auto body = gateway::build_json([&](JsonObject root) {
     root["busy"] = wifi_scan_pending_ || wifi_scan_running_;
     if (wifi_scan_error_) root["error"] = wifi_scan_error_;
     auto aps = root["aps"].to<JsonArray>();
@@ -208,7 +209,7 @@ void FritzboxAha::apply_runtime_config_() {
 }
 
 std::string FritzboxAha::config_json_(const gateway::Config &c, bool secrets) {
-  return json::build_json([&](JsonObject r) {
+  return gateway::build_json([&](JsonObject r) {
     r["schema"] = 1; r["revision"] = c.revision; r["location"] = c.location;
     r["host"] = c.host; r["username"] = c.username;
     r["fritz_password_set"] = !c.password.empty();
@@ -314,7 +315,10 @@ bool FritzboxAha::decode_config_(const std::string &body, const gateway::Config 
 
 bool FritzboxAha::save_config_(const gateway::Config &c) {
   auto body = config_json_(c, true);
-  if (body.size() > CONFIG_LIMIT) return false;
+  if (body.empty() || body.size() > CONFIG_LIMIT) return false;
+  gateway::Config verified;
+  std::string error;
+  if (!decode_config_(body, c, verified, error)) return false;
   nvs_handle_t handle;
   if (nvs_open(storage_namespace_.c_str(), NVS_READWRITE, &handle) != ESP_OK) return false;
   bool ok = nvs_set_blob(handle, "config_v1", body.data(), body.size()) == ESP_OK && nvs_commit(handle) == ESP_OK;
@@ -384,7 +388,7 @@ bool FritzboxAha::status_led_ready() {
 
 std::string FritzboxAha::status_json_() {
   xSemaphoreTake(web_mutex_, portMAX_DELAY);
-  std::string body = json::build_json([&](JsonObject r) {
+  std::string body = gateway::build_json([&](JsonObject r) {
     r["csrf"] = csrf_token_; r["revision"] = runtime_config_->revision;
     r["location"] = runtime_config_->location;
     bool fresh = web_revision_ == runtime_config_->revision && web_last_.device_count >= 0 && web_millis() - web_observation_at_ <= 120000;
@@ -514,6 +518,11 @@ bool FritzboxAha::canHandle(AsyncWebServerRequest *request) const {
 }
 
 void FritzboxAha::serve_json_(AsyncWebServerRequest *request, int code, const std::string &body) {
+  if (body.empty()) {
+    auto *failed = request->beginResponse(500, "application/json", "{\"error\":\"Antwortspeicher erschoepft\"}");
+    request->send(failed);
+    return;
+  }
   auto *response = request->beginResponse(code, "application/json; charset=utf-8", body);
   // ESPHome IDF 2026.6.4 maps most status codes (including 202) to 500.
   // Set the actual IDF status after beginResponse(), which initializes it.
@@ -539,7 +548,7 @@ void FritzboxAha::handleRequest(AsyncWebServerRequest *request) {
   char buffer[AsyncWebServerRequest::URL_BUF_SIZE];
   auto url = request->url_to(buffer);
   auto fail = [&](int code, const std::string &message) {
-    std::string body = json::build_json([&](JsonObject r) { r["error"] = message; }); serve_json_(request, code, body);
+    std::string body = gateway::build_json([&](JsonObject r) { r["error"] = message; }); serve_json_(request, code, body);
   };
   if (request->method() == HTTP_GET) {
     if (url == "/favicon.ico") {
@@ -609,7 +618,7 @@ void FritzboxAha::handleRequest(AsyncWebServerRequest *request) {
       return;
     }
     xSemaphoreTake(web_mutex_, portMAX_DELAY);
-    if (!network_ready_ || wifi_restart_requested_ || firmware_state_.installing || firmware_action_ == 2) {
+    if (wifi_restart_requested_ || firmware_state_.installing || firmware_action_ == 2) {
       xSemaphoreGive(web_mutex_);
       fail(409, "WLAN-Scan gerade nicht verfuegbar");
       return;
@@ -686,7 +695,14 @@ void FritzboxAha::mqtt_event_(void *arg, esp_event_base_t, int32_t id, void *dat
       if (self->mqtt_connected_.exchange(false)) self->mqtt_message_("Verbindung unterbrochen; erneuter Versuch automatisch");
       self->mqtt_subacks_ = 0;
       break;
-    case MQTT_EVENT_SUBSCRIBED: self->mqtt_subacks_++; break;
+    case MQTT_EVENT_SUBSCRIBED: {
+      bool accepted = e->data_len > 0 && e->data;
+      for (int i = 0; accepted && i < e->data_len; ++i)
+        accepted = static_cast<uint8_t>(e->data[i]) < 0x80;
+      MqttAck ack{e->msg_id, accepted};
+      if (self->mqtt_ack_queue_) xQueueSend(self->mqtt_ack_queue_, &ack, 0);
+      break;
+    }
     case MQTT_EVENT_PUBLISHED: self->mqtt_acks_++; break;
     case MQTT_EVENT_ERROR:
       self->mqtt_message_(e->error_handle && e->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED ?
@@ -726,6 +742,10 @@ void FritzboxAha::mqtt_loop_() {
   if (!mqtt_inputs_) {
     mqtt_inputs_ = xQueueCreate(32, sizeof(MqttInput));
     if (!mqtt_inputs_) { mqtt_message_("MQTT-Empfangsspeicher fehlt"); return; }
+  }
+  if (!mqtt_ack_queue_) {
+    mqtt_ack_queue_ = xQueueCreate(16, sizeof(MqttAck));
+    if (!mqtt_ack_queue_) { mqtt_message_("MQTT-Bestaetigungsspeicher fehlt"); return; }
   }
   auto c = config_copy_();
   if (mqtt_test_requested_.exchange(false)) mqtt_test_();
@@ -773,7 +793,7 @@ void FritzboxAha::mqtt_loop_() {
     }
     mqtt_config_ = c; mqtt_active_revision_ = c->revision;
     mqtt_seen_generation_ = mqtt_generation_.load(); mqtt_last_observation_ = 0;
-    mqtt_subscriptions_ = 0; mqtt_subacks_ = 0;
+    mqtt_subscriptions_ = 0; mqtt_subacks_ = 0; subscriptions_.reset();
   }
   if (c->mqtt_host.empty()) { mqtt_message_("Nicht eingerichtet"); return; }
   if (!wifi::global_wifi_component->is_connected()) { mqtt_message_("Warte auf WLAN"); return; }
@@ -815,14 +835,36 @@ void FritzboxAha::mqtt_loop_() {
   if (!mqtt_connected_) return;
   auto generation = mqtt_generation_.load();
   if (generation != mqtt_seen_generation_) {
-    mqtt_seen_generation_ = generation; mqtt_subscriptions_ = 0; mqtt_subacks_ = 0;
-    for (const auto &d : c->devices) if (d.enabled && !d.command_topic.empty()) {
-      // QoS 0 and a clean session: no queued or retransmitted actuator commands.
-      if (esp_mqtt_client_subscribe(mqtt_client_, d.command_topic.c_str(), 0) >= 0) mqtt_subscriptions_++;
-      else mqtt_message_("Verbunden; Topic-Abonnement fehlgeschlagen");
-    }
+    mqtt_seen_generation_ = generation;
+    subscriptions_.reset();
+    mqtt_subscriptions_ = 0; mqtt_subacks_ = 0;
+    MqttAck old;
+    while (xQueueReceive(mqtt_ack_queue_, &old, 0) == pdTRUE) {}
     mqtt_last_observation_ = 0;
   }
+  MqttAck ack;
+  while (xQueueReceive(mqtt_ack_queue_, &ack, 0) == pdTRUE) {
+    subscriptions_.acknowledge(ack.id, ack.accepted);
+    if (!ack.accepted) mqtt_message_("Broker hat Befehls-Topic abgelehnt; erneuter Versuch folgt");
+  }
+  mqtt_subacks_ = subscriptions_.confirmed();
+  size_t index = 0;
+  mqtt_subscriptions_ = 0;
+  for (const auto &d : c->devices) if (d.enabled && !d.command_topic.empty()) {
+    ++mqtt_subscriptions_;
+    if (subscriptions_.due(index, now)) {
+      const int id = esp_mqtt_client_subscribe(mqtt_client_, d.command_topic.c_str(), 0);
+      subscriptions_.sent(index, id, now);
+      if (id < 0) mqtt_message_("Topic-Abonnement fehlgeschlagen; erneuter Versuch folgt");
+      // At most one potentially blocking subscription per main-loop iteration.
+      break;
+    }
+    ++index;
+  }
+  // Readiness counts all configured command topics, including still pending ones.
+  mqtt_subscriptions_ = 0;
+  for (const auto &d : c->devices)
+    if (d.enabled && !d.command_topic.empty()) ++mqtt_subscriptions_;
   mqtt_publish_state_();
 }
 

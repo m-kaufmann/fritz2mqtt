@@ -107,6 +107,9 @@ struct FritzboxAha {
   std::atomic<bool> command_busy_{false}, network_ready_{true}, mqtt_connected_{true}, mqtt_test_requested_{false};
   struct Firmware { bool installing = false; } firmware_state_;
   int firmware_action_ = 0;
+  struct MqttAck { int id; bool accepted; };
+  Queue ack_queue;
+  QueueHandle_t mqtt_ack_queue_ = &ack_queue;
   Queue legacy_commands;
   QueueHandle_t commands_ = &legacy_commands;
   struct Observation { bool connected=true, authenticated=true; int device_count=8; } web_last_;
@@ -127,6 +130,9 @@ struct FritzboxAha {
   bool fail_write = false, fail_readback = false;
   bool login_ok = true; int preflight_failures = 0;
   bool wrote = false;
+  std::atomic<bool> network_recovered_{false};
+  bool protected_backoff_ = false;
+  uint8_t failures_ = 0;
   std::shared_ptr<const gateway::Config> config_copy_() { return runtime_config_; }
   void apply_runtime_config_() {}
   void cycle_() {}
@@ -360,6 +366,17 @@ int main() {
       const auto *d=f.command_buffer_.diagnostic(std::to_string(i));
       assert(d->attempted>=4 && d->attempted<=5 && d->last_attempted_target==20);
     }
+  }
+  {
+    auto p=gateway_with(3);auto &f=*p;
+    f.retry_at_=ticks+900000;f.network_recovered_=true;
+    for(int i=0;i<3;++i)f.input(i,"16");
+    f.run();assert(f.writes.size()==3);
+  }
+  {
+    auto p=gateway_with(3);auto &f=*p;
+    f.retry_at_=ticks+900000;f.protected_backoff_=true;f.network_recovered_=true;
+    f.input(0,"16");f.run();assert(f.writes.empty());
   }
   std::cout<<"PASS: production MQTT admission, worker wakeup/drain, per-device latest waiting target, neutral input, failures, age, revisions and fair repeated 3/8-device groups\n";
 }

@@ -31,3 +31,38 @@ OTA-Fehlerpfad schließen und Scan im AP ermöglichen.
 Die vorhandenen Hosttests und die Reproduktionen erweitern, anschließend
 ESP32-Firmware kompilieren. Ergebnisse und offene Hardwaretests hier
 nachführen. Veröffentlichung und Hardwareinstallation folgen nach Freigabe.
+
+## Umgesetzt in 0.1.19-dev
+
+- Gateway-JSON nutzt vollständige ArduinoJson-Serialisierung mit expliziter
+  64-KiB-Grenze. Konfigurationen werden vor dem Schreiben erneut dekodiert und
+  validiert. Ein leerer Serialisierungsfehler wird als HTTP-Fehler gemeldet.
+- WLAN-Wiederkehr setzt ausschließlich normale Transport-Wartezeiten zurück.
+  Explizite AVM-/Anmeldesperrzeiten bleiben geschützt.
+- Ein ESP-Timer beendet nach dem verbleibenden Gesamtbudget den verbundenen
+  HTTP-Socket per shutdown. Der Worker wartet vor dem Freigeben des Clients auf
+  das Ende des Timer-Callbacks. Es erfolgt keine automatische Schreibwiederholung.
+- MQTT bestätigt Abonnements anhand der Message-ID und des SUBACK-Ergebnisses.
+  Ausbleibende/abgelehnte Bestätigungen werden nach zehn Sekunden erneut versucht.
+  Pro Hauptschleifendurchlauf wird höchstens ein Abonnement angefordert.
+- Der WLAN-Scan erlaubt jetzt auch den Betrieb ohne verbundene Station.
+- Die HTTP-Komponente von ESPHome 2026.10.1 ist mit Lizenz im Quellbaum enthalten.
+  Ihre einzige fachliche Änderung schließt den Container beim OTA-HTTP-Fehler.
+
+## Lokale Ergebnisse
+
+Die ursprünglichen JSON-Reproduktionen liefern jetzt vollständige Dokumente:
+acht Geräte nach Befehlen 5754/5754 Bytes, große Konfigurationen 5180/5180
+bzw. 5284/5284 Bytes. Alle sind wieder als JSON lesbar.
+Ein zusätzlicher Test prüft acht größere Geräte und explizite Größenablehnung.
+
+Die Hosttests bestehen mit Address-/UndefinedBehaviorSanitizer, einschließlich
+Transport-Wiederkehr, erhaltener Anmeldesperre, fehlgeschlagener und veralteter
+MQTT-Bestätigung, Timer-Abbruch eines blockierten Socket-Reads, rechtzeitig
+gestopptem Timer und wiederholten fehlgeschlagenen OTA-Antworten ohne Handleverlust.
+Die vorhandenen 3-/8-Geräte-Gruppentests bestehen weiter.
+
+Der lokale ESP32-Build mit ESPHome 2026.10.1 für 0.1.19-dev ist erfolgreich.
+Hardwareprüfungen von WLAN-Ausfall/Wiederkehr, AP-Scan, langsamer FRITZ!Box und
+OTA-Abbruch auf dem ESP stehen noch aus. Die vollständigen früheren Aussetzer
+sind weiterhin nicht allein durch diese Codeprüfung erklärt.

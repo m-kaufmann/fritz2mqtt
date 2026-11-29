@@ -1,7 +1,7 @@
 # Generic factory build: configure credentials and topics in the gateway UI.
 substitutions:
   name: fritz2mqtt
-  firmware_version: 0.1.18-dev
+  firmware_version: 0.1.19-dev
 esphome:
   name: ${name}
   name_add_mac_suffix: true
@@ -50,7 +50,7 @@ external_components:
   - source:
       type: local
       path: ../components
-    components: [fritzbox_aha]
+    components: [fritzbox_aha, http_request]
 fritzbox_aha:
   id: fritz_gateway
   firmware_update: gateway_firmware_update

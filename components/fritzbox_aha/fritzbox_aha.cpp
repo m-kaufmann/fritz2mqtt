@@ -1,5 +1,6 @@
 #include "fritzbox_aha.h"
 #include "aha_protocol.h"
+#include "http_deadline.h"
 #include <cmath>
 #include <cstdio>
 #include <strings.h>
@@ -121,6 +122,7 @@ void FritzboxAha::worker_run_() {
     xSemaphoreGive(web_mutex_);
     const bool requested = xSemaphoreTake(requests_, waiting ? pdMS_TO_TICKS(1000) : portMAX_DELAY) == pdTRUE;
     apply_runtime_config_();
+    if (network_recovered_.exchange(false) && !protected_backoff_) { retry_at_ = 0; failures_ = 0; }
     Command command;
     xSemaphoreTake(web_mutex_, portMAX_DELAY);
     const bool started = command_buffer_.start(*runtime_config_, worker_millis(), command);
@@ -277,6 +279,7 @@ void FritzboxAha::report_(const std::string &message, bool connected, bool authe
 void FritzboxAha::backoff_(uint32_t minimum_seconds) {
   if (failures_ < 5) ++failures_;
   uint32_t seconds = std::max<uint32_t>(minimum_seconds, std::min<uint32_t>(900U, 30U << failures_));
+  protected_backoff_ = minimum_seconds > 0;
   retry_at_ = worker_millis() + seconds * 1000U;
 }
 
@@ -324,6 +327,12 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
   result.error = esp_http_client_open(client, post.size());
   int task_errno = errno;
   bool ok = result.error == ESP_OK;
+  HttpDeadline deadline;
+  if (ok) {
+    const uint32_t elapsed = worker_millis() - started;
+    ok = elapsed < 20000 && deadline.start(esp_http_client_get_socket(client), (20000ULL - elapsed) * 1000);
+    if (!ok) result.error = ESP_ERR_TIMEOUT;
+  }
   if (ok && is_post) {
     result.stage = "write";
     size_t sent = 0;
@@ -375,6 +384,8 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
     result.body.append(buffer, n);
     vTaskDelay(1);
   }
+  deadline.stop();
+  if (deadline.expired()) { ok = false; result.error = ESP_ERR_TIMEOUT; }
   result.complete = ok && result.complete;
   if (!result.complete && result.error == ESP_OK) result.error = last_read < 0 ? last_read : ESP_FAIL;
   // Never log path, headers, response bodies, credentials or session identifiers.
