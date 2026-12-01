@@ -1,5 +1,8 @@
 # Stabilitätsprüfung und Korrekturplan
 
+Ergänzung nach dem erneuten Ausfall unter 0.1.19:
+[Zweite Stabilitätsanalyse vom 01.12.2026](stability-review-2026-12-01.md).
+
 Basis ist Stable 0.1.18. Die Prüfung vom 29.11.2026 umfasst Gateway,
 eingebundene ESPHome-Komponenten und lokale Reproduktionen.
 
