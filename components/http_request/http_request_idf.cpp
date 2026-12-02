@@ -33,6 +33,9 @@ void HttpRequestIDF::dump_config() {
 esp_err_t HttpRequestIDF::http_event_handler(esp_http_client_event_t *evt) {
   auto *container = (HttpContainerIDF *) evt->user_data;
 
+  if (evt->event_id == HTTP_EVENT_ON_CONNECTED)
+    container->budget_.connected(esp_http_client_get_socket(evt->client));
+  else if (evt->event_id == HTTP_EVENT_DISCONNECTED) container->budget_.disconnected();
   switch (evt->event_id) {
     case HTTP_EVENT_ON_HEADER: {
       const std::string header_name = str_lower_case(evt->header_key);  // NOLINT
@@ -115,7 +118,7 @@ std::shared_ptr<HttpContainer> HttpRequestIDF::perform(const char *url, const ch
     return nullptr;
   }
 
-  std::shared_ptr<HttpContainerIDF> container = std::make_shared<HttpContainerIDF>(client);
+  std::shared_ptr<HttpContainerIDF> container = std::make_shared<HttpContainerIDF>(client, this->timeout_);
   container->set_parent(this);
 
   container->set_secure(secure);
@@ -133,7 +136,7 @@ std::shared_ptr<HttpContainer> HttpRequestIDF::perform(const char *url, const ch
   if (err != ESP_OK) {
     this->status_momentary_error("failed", ERROR_DURATION_MS);
     ESP_LOGE(TAG, "HTTP Request failed: %s", esp_err_to_name(err));
-    esp_http_client_cleanup(client);
+    container->end();
     return nullptr;
   }
 
@@ -156,14 +159,16 @@ std::shared_ptr<HttpContainer> HttpRequestIDF::perform(const char *url, const ch
   if (err != ESP_OK) {
     this->status_momentary_error("failed", ERROR_DURATION_MS);
     ESP_LOGE(TAG, "HTTP Request failed: %s", esp_err_to_name(err));
-    esp_http_client_cleanup(client);
+    container->end();
     return nullptr;
   }
 
   container->feed_wdt();
   // esp_http_client_fetch_headers() returns 0 for chunked transfer encoding (no Content-Length header).
   // The read() method handles content_length == 0 specially to support chunked responses.
-  container->content_length = esp_http_client_fetch_headers(client);
+  const int64_t length = esp_http_client_fetch_headers(client);
+  if (length < 0 || container->budget_.expired()) { container->end(); return nullptr; }
+  container->content_length = length;
   container->set_chunked(esp_http_client_is_chunked_response(client));
   container->feed_wdt();
   container->status_code = esp_http_client_get_status_code(client);
@@ -180,7 +185,7 @@ std::shared_ptr<HttpContainer> HttpRequestIDF::perform(const char *url, const ch
       if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_http_client_set_redirection failed: %s", esp_err_to_name(err));
         this->status_momentary_error("failed", ERROR_DURATION_MS);
-        esp_http_client_cleanup(client);
+        container->end();
         return nullptr;
       }
 #if ESPHOME_LOG_LEVEL >= ESPHOME_LOG_LEVEL_VERBOSE
@@ -193,7 +198,7 @@ std::shared_ptr<HttpContainer> HttpRequestIDF::perform(const char *url, const ch
       if (err != ESP_OK) {
         ESP_LOGE(TAG, "esp_http_client_open failed: %s", esp_err_to_name(err));
         this->status_momentary_error("failed", ERROR_DURATION_MS);
-        esp_http_client_cleanup(client);
+        container->end();
         return nullptr;
       }
 
@@ -201,7 +206,9 @@ std::shared_ptr<HttpContainer> HttpRequestIDF::perform(const char *url, const ch
       // IDF is the only backend reusing the container across redirect hops;
       // drop the previous hop's headers (Arduino/host collect only the final response)
       container->response_headers_.clear();
-      container->content_length = esp_http_client_fetch_headers(client);
+      const int64_t length = esp_http_client_fetch_headers(client);
+      if (length < 0 || container->budget_.expired()) { container->end(); return nullptr; }
+      container->content_length = length;
       container->set_chunked(esp_http_client_is_chunked_response(client));
       container->feed_wdt();
       container->status_code = esp_http_client_get_status_code(client);
@@ -260,6 +267,8 @@ bool HttpContainerIDF::is_read_complete() const {
 // after its internal transport timeout (configured via timeout_ms) expires.
 // This is passed through as a negative return value, which callers treat as an error.
 int HttpContainerIDF::read(uint8_t *buf, size_t max_len) {
+  if (!this->client_ || this->budget_.expired()) return -ESP_ERR_TIMEOUT;
+  esp_http_client_set_timeout_ms(this->client_, this->budget_.remaining());
   const uint32_t start = millis();
   watchdog::WatchdogManager wdm(this->parent_->get_watchdog_timeout());
 
@@ -306,6 +315,7 @@ void HttpContainerIDF::end() {
   }
   watchdog::WatchdogManager wdm(this->parent_->get_watchdog_timeout());
 
+  this->budget_.disconnected();
   esp_http_client_close(this->client_);
   esp_http_client_cleanup(this->client_);
   this->client_ = nullptr;

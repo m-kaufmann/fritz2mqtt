@@ -30,3 +30,21 @@ Revision/Generation, Header-Zeitbudget, Wiederherstellungsgrenzen und
 Befehlsregeln. Lokale Collector-Tests für Timeout-Isolation, Rotation und
 Redaktion. ESP32-Build, Konfiguration vor/nach Geräteupdate vergleichen,
 Diagnose und laufende begrenzte Aufzeichnung prüfen. Ergebnisse nachführen.
+
+## Lokaler Stand vor Geräteprüfung
+
+MQTT-Task, Messwertpuffer, frühes HTTP-Budget, NONE, Diagnose und begrenzte
+Wiederherstellung implementiert. Hosttests mit Sanitizern bestehen, einschließlich
+3-/8-Geräte-Gruppen, Generationwechsel, acht Steckdosen mit Rückstau, Zeitbudget,
+Wiederherstellungssperren und sieben Observer-Tests. Der erste ESP32-Build ist
+erfolgreich (ca. 29 % statischer RAM, 68 % Flash); abschließender Build folgt
+nach Dokumentation und letzten kleinen Korrekturen.
+
+Ein 25-Sekunden-Pilot mit Netzwerk und UART erzeugte 136 Datensätze/ca. 22 KiB.
+Die LAN-Referenz antwortete, während das Testgerät nach Start fehlgeschlagene
+WLAN-Assoziation meldete. Individuelle Kennungen bleiben ausschließlich in den
+lokalen ignorierten Logs. Umfang und Grenzen der Diagnose stehen in
+[development-logging.md](development-logging.md).
+
+Geräteprüfung, Konfigurationserhalt und Beginn der dauerhaften Aufzeichnung
+stehen zu diesem Commit noch aus. Das Stable-Release bleibt 0.1.19.

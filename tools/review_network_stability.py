@@ -2,8 +2,8 @@
 
 Uses the exact checked-out publisher and installed ESP-IDF methods. The transport,
 broker, clock and mutex holder are simulated. No network or device access.
-Run before changing the implementation; after a fix, convert the matching proof
-to a regression test with the corrected expectation.
+Historical reproduction for a selected release. Current fixes are covered by
+tools/test.sh (HTTP budget, MQTT owner contract and fair telemetry).
 """
 from pathlib import Path
 import argparse
@@ -18,11 +18,12 @@ def section(source, first, following):
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--idf", type=Path, required=True, help="Exact ESP-IDF source tree used by the build")
+parser.add_argument("--baseline",default="v0.1.19",help="Historical Git source to reproduce, default v0.1.19")
 args = parser.parse_args()
 http = (args.idf / "components/esp_http_client/esp_http_client.c").read_text()
 mqtt = (args.idf / "components/mqtt/esp-mqtt/mqtt_client.c").read_text()
-web = (ROOT / "components/fritzbox_aha/gateway_web.cpp").read_text()
-gateway = (ROOT / "components/fritzbox_aha/fritzbox_aha.cpp").read_text()
+web = subprocess.check_output(["git","show",f"{args.baseline}:components/fritzbox_aha/gateway_web.cpp"],cwd=ROOT,text=True)
+gateway = subprocess.check_output(["git","show",f"{args.baseline}:components/fritzbox_aha/fritzbox_aha.cpp"],cwd=ROOT,text=True)
 # This ordering is the gap under test: open sends request headers before the timer starts.
 method = section(gateway, "FritzboxAha::HttpResult FritzboxAha::http_(", "bool FritzboxAha::login_()")
 assert method.index("esp_http_client_open(client") < method.index("deadline.start(")

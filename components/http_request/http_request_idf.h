@@ -1,6 +1,7 @@
 #pragma once
 
 #include "http_request.h"
+#include "http_deadline.h"
 
 #ifdef USE_ESP32
 
@@ -13,7 +14,8 @@ namespace esphome::http_request {
 
 class HttpContainerIDF : public HttpContainer {
  public:
-  HttpContainerIDF(esp_http_client_handle_t client) : client_(client) {}
+  HttpContainerIDF(esp_http_client_handle_t client, uint32_t timeout) : client_(client), budget_(timeout) {}
+  ~HttpContainerIDF() override { end(); }
   int read(uint8_t *buf, size_t max_len) override;
   void end() override;
   bool is_read_complete() const override;
@@ -24,6 +26,7 @@ class HttpContainerIDF : public HttpContainer {
  protected:
   friend class HttpRequestIDF;
   esp_http_client_handle_t client_;
+  HttpBudget budget_;
   // Owned copy (not a reference): must outlive perform() for the response-header event handler
   std::vector<std::string> collect_headers_;
 };

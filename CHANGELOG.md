@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.1.20-dev – Stabilität und Logging (02.12.2026)
+
+- Eigene MQTT-Owner-Task; Hauptloop und SDK-Callbacks warten nicht mehr auf MQTT-Netzwerkoperationen.
+- Fairer begrenzter Messwertpuffer, neue wartende Werte je Topic und Schutz durch Clientgeneration.
+- HTTP-Abbruch bereits vor Anfrageheadern, gemeinsames Budget im HTTPS-Backend und sichere Clientbereinigung.
+- WLAN-Energiesparen NONE; begrenzte Wiederverbindung nach mehrfachem Transportausfall ohne Kommunikationsfortschritt.
+- Numerische Zustands-/Speicher-/Taskdiagnose und begrenzter Ereignisring; serielle Diagnose alle fünf Sekunden.
+- Mac-Beobachter für LAN und UART mit unabhängigen Timeouts und maximal 100 MiB rotierenden Logs.
+- Nur Entwicklungsprüfung am separaten Testgerät, kein Stable-Angebot. [Diagnosebeschreibung](docs/development-logging.md).
+
 ## 0.1.19 – Stable (29.11.2026)
 
 - Vollständige Gateway-JSON-Ausgabe und validierte Speicherung großer Konfigurationen.

@@ -15,7 +15,7 @@ Jeder künftige Firmwaredownload benötigt den entsprechenden vollständigen Que
 
 ## Lokale HTTP-Komponente ab 0.1.19
 
-`components/http_request` stammt aus ESPHome 2026.10.1. Die einzige lokale
-Änderung ist das Schließen des HTTP-Containers bei einem fehlgeschlagenen
-OTA-Download mit HTTP-Fehlerstatus. Die ursprünglichen Lizenzbedingungen von
+`components/http_request` stammt aus ESPHome 2026.10.1. Lokale Änderungen schließen den HTTP-Container bei einem fehlgeschlagenen
+OTA-Download und ergänzen im IDF-Backend ein gemeinsames Zeitbudget sowie
+zuverlässige Clientbereinigung; Einzelheiten stehen in dessen UPSTREAM.md. Die ursprünglichen Lizenzbedingungen von
 ESPHome gelten weiterhin. Der Quelltext ist Bestandteil dieses Repositorys.
