@@ -18,17 +18,16 @@
 namespace esphome::network_path_probe {
 static std::atomic<uint32_t> own_ip{0};
 struct Counts { std::atomic<uint32_t> all{0},ip{0},arp{0},echo{0},reply{0},syn{0},synack{0},conflict{0}; };
-static Counts driver,stack,transmit,done_ok,done_bad;
+static Counts driver,stack,transmit;
 static std::atomic<uint32_t> tx_errors{0},tx_last_error{0},rx_errors{0},tx_done_ok{0},tx_done_bad{0};
 static void count(Counts &c,const uint8_t *p,size_t n,bool incoming=false) {
   ++c.all;const uint32_t f=classify(p,n,own_ip.load());
   if(f&IP)++c.ip;if(f&ARP)++c.arp;if(f&ECHO)++c.echo;if(f&REPLY)++c.reply;
   if(f&SYN)++c.syn;if(f&SYNACK)++c.synack;if(incoming && f&CONFLICT)++c.conflict;
 }
-static void tx_done(uint8_t ifidx,uint8_t *p,uint16_t *len,bool ok) {
+static void tx_done(uint8_t ifidx,uint8_t *,uint16_t *,bool ok) {
   if(ifidx==WIFI_IF_STA) {
     if(ok)++tx_done_ok;else ++tx_done_bad;
-    if(p && len)count(ok?done_ok:done_bad,p,*len);
   }
 }
 void NetworkPathProbe::setup() {
@@ -63,20 +62,24 @@ std::string NetworkPathProbe::snapshot_() {
     "\"driver_all\":%u,\"driver_ip\":%u,\"driver_arp\":%u,\"driver_echo\":%u,\"driver_syn\":%u,\"conflicts\":%u,"
     "\"stack_all\":%u,\"stack_ip\":%u,\"stack_arp\":%u,\"stack_echo\":%u,\"stack_syn\":%u,"
     "\"tx_all\":%u,\"tx_reply\":%u,\"tx_synack\":%u,\"tx_errors\":%u,\"tx_last_error\":%u,\"rx_errors\":%u,"
-    "\"tx_done_ok\":%u,\"tx_done_bad\":%u,\"done_reply_ok\":%u,\"done_reply_bad\":%u,\"ip_ready\":%s,\"tx_callback\":%s}",
+    "\"tx_done_ok\":%u,\"tx_done_bad\":%u,\"protocols\":%u,\"ip_ready\":%s,\"tx_callback\":%s}",
     unsigned(boot_),static_cast<unsigned long long>(esp_timer_get_time()/1000),unsigned(esp_get_free_heap_size()),unsigned(gap_),associated,associated?ap.rssi:0,
     unsigned(driver.all),unsigned(driver.ip),unsigned(driver.arp),unsigned(driver.echo),unsigned(driver.syn),unsigned(driver.conflict),
     unsigned(stack.all),unsigned(stack.ip),unsigned(stack.arp),unsigned(stack.echo),unsigned(stack.syn),
     unsigned(transmit.all),unsigned(transmit.reply),unsigned(transmit.synack),unsigned(tx_errors),unsigned(tx_last_error),unsigned(rx_errors),
-    unsigned(tx_done_ok),unsigned(tx_done_bad),unsigned(done_ok.reply),unsigned(done_bad.reply),own_ip.load()?"true":"false",tx_callback_?"true":"false");
+    unsigned(tx_done_ok),unsigned(tx_done_bad),unsigned(protocols_actual_.load()),own_ip.load()?"true":"false",tx_callback_?"true":"false");
   return out;
 }
 void NetworkPathProbe::loop() {
   const uint32_t now=esp_timer_get_time()/1000;
+  if(protocols_ && !protocols_applied_ && esp_wifi_set_protocol(WIFI_IF_STA,protocols_)==ESP_OK) {
+    protocols_applied_=true;ESP_LOGI("path_test","Client protocol mask set to %u",unsigned(protocols_));
+  }
   if(previous_ && now-previous_>gap_)gap_=now-previous_;previous_=now;
   if(now-at_<5000)return;at_=now;
   auto *n=esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");esp_netif_ip_info_t ip{};
   if(n && esp_netif_get_ip_info(n,&ip)==ESP_OK)own_ip=ip.ip.addr;
+  uint8_t protocol=0;if(esp_wifi_get_protocol(WIFI_IF_STA,&protocol)==ESP_OK)protocols_actual_=protocol;
   if(!tx_callback_ && esp_wifi_set_tx_done_cb(tx_done)==ESP_OK)tx_callback_=true;
   ESP_LOGI("path_diag","%s",snapshot_().c_str());
 }

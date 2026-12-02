@@ -85,3 +85,22 @@ noch nicht eindeutig Funkhardware, Versorgung, Treiber oder AP-Kompatibilität.
 Insbesondere beweist ein TxDone-Fehler allein keine bestimmte Mesh-Funktion.
 Ein gezielter Vergleich mit anderer AP-/Mesh-Konfiguration oder anderer
 Funkgegenstelle muss den Auslöser bestimmen; nicht pauschal Router umstellen.
+
+## Letzter clientseitiger Vergleich
+
+Der Betreiber bestätigt Tenda-Mesh und ausschließlich USB-Strom vom Mac und
+untersagt ausdrücklich Änderungen an seiner Netzwerkinfrastruktur. Dort wurden
+keine Einstellungen verändert. Der WLAN-Name ist kein Herstellerbeleg.
+
+`network-probe-bg.yaml` ändert nur den ESP32-Protokollmaskenwert von Standard 7
+(b/g/n) auf 3 (b/g). Setzen vor dem Verbindungsaufbau, Rücklesen im Snapshot.
+Keine AP-Änderung und kein zusätzliches Drehen an Sendeleistung oder Roaming.
+Ein Erfolg allein würde zunächst den 802.11n-Pfad als Einfluss eingrenzen,
+nicht automatisch eine bestimmte Mesh-Funktion oder ein Bauteil beweisen.
+Danach Rückkehr zum gesicherten ursprünglichen 0.1.20-dev-Artefakt.
+
+Die zusätzlich versuchte Klassifikation des privaten TxDone-Datenzeigers als
+Ethernet ist auf diesem SDK nicht bestätigt (auch bei erfolgreichen Echos
+bleiben die Teilzähler null). Diese Teilzähler werden entfernt und nicht zur
+Ursachenaussage herangezogen. Generische native TxDone-Erfolgs-/Fehlerzähler
+sowie die davor liegenden echten Ethernet-/IP-Zähler bleiben verwertbar.

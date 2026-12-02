@@ -11,6 +11,7 @@ CONFIG_SCHEMA = cv.Schema({
     cv.GenerateID(): cv.declare_id(NetworkPathProbe),
     cv.Optional("load_gateway_wifi", default=False): cv.boolean,
     cv.Optional("mirror_gateway_paths", default=False): cv.boolean,
+    cv.Optional("protocols", default=0): cv.int_range(min=0, max=7),
 }).extend(cv.COMPONENT_SCHEMA)
 
 async def to_code(config):
@@ -18,5 +19,6 @@ async def to_code(config):
     await cg.register_component(var, config)
     cg.add(var.set_load_gateway_wifi(config["load_gateway_wifi"]))
     cg.add(var.set_mirror_gateway_paths(config["mirror_gateway_paths"]))
+    cg.add(var.set_protocols(config["protocols"]))
     for symbol in ["esp_netif_receive", "esp_netif_transmit", "esp_netif_transmit_wrap", "ethernet_input"]:
         cg.add_build_flag(f"-Wl,--wrap={symbol}")
