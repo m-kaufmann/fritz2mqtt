@@ -31,6 +31,17 @@ gezeigt; diese Änderungen sind kein neuer Ursachenbeweis. ESPHome-Issue
    Firmware zurückspielen und die Gateway-Konfiguration vergleichen. Die
    Minimalfirmware wird nicht dauerhaft auf dem Gateway belassen.
 
+Für die Rückprüfung A2 ist `firmware/network-trace.yaml` vorbereitet: vollständige
+Entwicklungsfirmware mit denselben Paketpfadzählern, getrenntem Nur-Lese-Endpunkt
+`/gateway/api/packet-path` und zusätzlichen TxDone-Zählern für Echo-Antworten.
+Die normalen Gateway-API-Pfade bleiben dabei erhalten. Nur das Minimalprofil
+spiegelt die drei vom Observer abgefragten Pfade auf die Probediagnose.
+
+Der erste Minimalstart brauchte 41 Sekunden bis zur IP-Zuweisung. Erst danach
+beginnt das Vergleichsfenster: vor der IP-Zuweisung sind empfangene Echo-Anfragen
+ohne Antwort kein Nachweis eines Paketverarbeitungsfehlers. Eine einzelne
+native ESPHome-Webantwort von 26.107 Bytes war in 0,183 s vollständig übertragen.
+
 Ausfälle auch im Minimalprofil zeigen, dass der eigene Gateway-Anwendungscode
 für das Fehlerbild nicht erforderlich ist. Ein fehlerfreies kurzes Fenster
 beweist umgekehrt keine Ursache; dann ist ein längerer A/B/A-Vergleich nötig.
@@ -43,3 +54,34 @@ ist mit ESPHome 2026.10.1/ESP-IDF 5.5.6 gebaut (24,5 % statischer RAM,
 44,2 % Flash). Drei tatsächlich verwendete Linker-Wrappers im ELF geprüft (Empfang,
 Stackeingang und transmit_wrap; die unbenutzte transmit-Variante ist entfernt). Gerätevergleich und
 anschließende Wiederherstellung stehen zu diesem Commit noch aus.
+
+Auch das vollständige Traceprofil ist erfolgreich gebaut (29,2 % statischer
+RAM, 68,6 % Flash). Die ursprüngliche Release-Konfiguration aktiviert das
+Probe-Component nicht und bleibt unverändert. Paketmitschnitt: 200 Pakete,
+13.832 Bytes, ausschließlich erwartete Geräte-MAC für die Gateway-IPv4;
+kein Adresskonflikt im erfassten Fenster nachgewiesen. Der Mitschnitt umfasst
+bewusst markierte Resets/Installation und muss anhand dieser Grenzen gelesen
+werden, statt diese Lücken als spontane Ausfälle zu zählen.
+
+## Minimalvergleich: Fehler ohne Gateway reproduziert
+
+02.12.2026 20:37:23–20:46:24 UTC nach IP-Zuweisung: Referenz 108/108 Ping,
+54/54 TCP erfolgreich. Minimalgerät 95/109 Ping, 46/54 TCP, 95/108 Diagnose-GET.
+Der Empfängerzähler steigt bei jedem Ping auch während verlorener Antworten;
+Treiber- und Stackeingang stimmen überein. Nach IP-Zuweisung stehen 109
+Echo-Anfragen genau 109 erzeugten Echo-Antworten gegenüber. Deren Übergabe an
+den Sendetreiber meldet keinen direkten Fehler. Gleichzeitig steigen native
+TxDone-Fehlschläge von 2 auf 104. Heap bleibt um 190 kB frei, Loop-Lücke 51 ms,
+kein Neustart, keine ARP-Konfliktanzeige.
+
+Im konkreten Ausfall 20:42:09–20:43:04 UTC kommen alle elf Echo-Anfragen im
+Treiber und TCP/IP-Thread an und erzeugen elf Antworten. Die generischen
+MAC-Sendefehler steigen dabei von 2 auf 43; der Mac meldet mehrere Ping-Timeouts.
+Der erste Timeout (20:42:20) liegt vor dem Roam-Scan-Log (20:42:23).
+
+Damit ist der Gateway-Anwendungscode für den Ausfall nicht erforderlich. Die
+Fehlerstelle liegt nach der IP-Verarbeitung im WLAN-Sendepfad. Das identifiziert
+noch nicht eindeutig Funkhardware, Versorgung, Treiber oder AP-Kompatibilität.
+Insbesondere beweist ein TxDone-Fehler allein keine bestimmte Mesh-Funktion.
+Ein gezielter Vergleich mit anderer AP-/Mesh-Konfiguration oder anderer
+Funkgegenstelle muss den Auslöser bestimmen; nicht pauschal Router umstellen.

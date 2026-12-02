@@ -32,3 +32,4 @@ external_components:
     components: [network_path_probe]
 network_path_probe:
   load_gateway_wifi: true
+  mirror_gateway_paths: true
