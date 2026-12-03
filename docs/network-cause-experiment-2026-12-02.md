@@ -99,8 +99,52 @@ Ein Erfolg allein würde zunächst den 802.11n-Pfad als Einfluss eingrenzen,
 nicht automatisch eine bestimmte Mesh-Funktion oder ein Bauteil beweisen.
 Danach Rückkehr zum gesicherten ursprünglichen 0.1.20-dev-Artefakt.
 
+Ergebnis b/g-Vergleich (20:56:01–20:59:27 UTC): Protokollmaske durchgehend als
+3 zurückgelesen, identische Funkgegenstelle. Bereits nach rund zwei Minuten
+kehren Ping-/HTTP-Ausfälle und native Sendefehler zurück; am Ende 104
+TxDone-Fehlschläge, bei identischen Treiber-/Stack-Empfangszählern und weiter
+erzeugten Echo-Antworten. Die Gegenstelle des Macs antwortet weiter durchgehend.
+Der Vergleich endet deshalb mit positiv reproduziertem Fehler vor Ablauf
+eines sonst vorgesehenen längeren fehlerfreien Fensters. Eine reine
+802.11n-Erklärung ist damit widerlegt; ein weiterer N-Rückvergleich liefert
+für diese notwendige Bedingung keinen Zusatznachweis und wird nicht installiert.
+
+Auch die vollständige Trace-Firmware hatte zuvor bei 70 erzeugten
+Echo-Antworten neun fehlgeschlagene Mac-Pings einschließlich der Startgrenze
+und 89 native Sendefehler erfasst; Loop-Lücke maximal 79 ms. Die zusätzlichen
+normalen Gateway-Prozesse erklären die grundsätzliche Störung also nicht.
+
+**Nachgewiesen:** Empfang bis zum IP-Stack und Antworterzeugung funktionieren
+in diesen Ausfallfenstern; Fehler treten im WLAN-Sendepfad danach auf, auch
+ohne Gateway-Anwendung und ohne 802.11n. **Nicht nachgewiesen:** welches
+Bauteil, welcher Treibermechanismus oder welches Gegenstellenverhalten den
+nativen Sendefehler auslöst. Ein Softwarefix der Gateway-Annahmefunktion oder
+ein bloß kürzerer Neustarttimer kann diesen Ursachenbeweis nicht ersetzen.
+
 Die zusätzlich versuchte Klassifikation des privaten TxDone-Datenzeigers als
 Ethernet ist auf diesem SDK nicht bestätigt (auch bei erfolgreichen Echos
 bleiben die Teilzähler null). Diese Teilzähler werden entfernt und nicht zur
 Ursachenaussage herangezogen. Generische native TxDone-Erfolgs-/Fehlerzähler
 sowie die davor liegenden echten Ethernet-/IP-Zähler bleiben verwertbar.
+
+## Wiederherstellung am 02.12.2026
+
+Nach dem b/g-Fehlernachweis wurde der Vergleich beendet und das exakte
+ursprüngliche 0.1.20-dev-Artefakt aus Quellstand `fd4b446` im bestätigten aktiven
+Anwendungsslot wiederhergestellt. Esptool bestätigte den Flash-Hash. Die
+Geräte-MAC wurde vor jedem Schreiben geprüft. Bootloader, Partitionstabelle
+und Custom-NVS wurden nicht überschrieben; keine zusätzlichen Stellbefehle.
+
+Runtime 0.1.20-dev seriell und über die Firmware-API bestätigt. Die maskierte
+Konfiguration war vollständig identisch zum Stand vor den Experimenten
+(Revision 12), FRITZ!Box-Daten frisch, MQTT verbunden, keine wartenden Aufträge.
+Der anschließend um 22:02:12 Uhr MEZ verschwundene USB-Adapter gehört zum vom
+Betreiber bestätigten Abziehen des USB-Kabels und Wechsel auf externe Versorgung;
+das ist kein Nachweis eines spontanen USB- oder Gerätefehlers. Logger und
+Wachhalteprozess wurden beim ausdrücklichen Pausenwunsch sauber beendet.
+
+Hosttests und normaler Firmware-Build des letzten Codecommits bestehen auch in
+[GitHub Actions](https://github.com/m-kaufmann/fritz2mqtt/actions/runs/46968572166).
+Rohlogs und Mitschnitt bleiben ausschließlich lokal im ignorierten
+Oxolon-Logverzeichnis. Infrastruktur unverändert, keine Änderung am zweiten
+Gateway, kein Stable-Angebot und kein Merge.
