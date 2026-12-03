@@ -1,5 +1,6 @@
 #include "fritzbox_aha.h"
 #include "aha_protocol.h"
+#include "http_deadline.h"
 #include <cmath>
 #include <cstdio>
 #include <strings.h>
@@ -8,6 +9,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "esp_netif.h"
 #include "esphome/core/log.h"
@@ -19,6 +21,7 @@ static uint32_t worker_millis() { return static_cast<uint32_t>(esp_timer_get_tim
 void FritzboxAha::setup() {
   // The native HTTP library must never print URLs containing session parameters.
   esp_log_level_set("HTTP_CLIENT", ESP_LOG_NONE);
+  boot_id_ = esp_random();
   init_web_();
   if (is_failed()) return;
   firmware_setup_();
@@ -34,6 +37,7 @@ void FritzboxAha::setup() {
     mark_failed();
     return;
   }
+  if (!mqtt_setup_()) { ESP_LOGE(TAG, "MQTT-Worker konnte nicht starten"); mark_failed(); return; }
   if (command_status_) command_status_->publish_state("Bereit: Temperatur waehlen, dann uebernehmen");
   if (diagnostic_) diagnostic_->publish_state("Warte auf erste Abfrage");
   set_timeout("first_poll", 10000, [this]() { this->update(); });
@@ -47,6 +51,7 @@ void FritzboxAha::loop() {
   network_tick_();
   wifi_loop_();
   mqtt_loop_();
+  diagnostic_tick_();
   CommandResult result;
   if (command_results_ && xQueueReceive(command_results_, &result, 0) == pdTRUE) {
     if (command_status_) command_status_->publish_state(result.message);
@@ -93,6 +98,7 @@ void FritzboxAha::network_tick_() {
 
 void FritzboxAha::network_event_(void *arg, esp_event_base_t base, int32_t id, void *data) {
   auto *self = static_cast<FritzboxAha *>(arg);
+  self->event_(base == WIFI_EVENT ? 1 : 2, id);
   if (base == WIFI_EVENT) {
     if (id == WIFI_EVENT_STA_CONNECTED) ++self->wifi_connects_;
     else if (id == WIFI_EVENT_STA_DISCONNECTED) {
@@ -119,8 +125,12 @@ void FritzboxAha::worker_run_() {
     xSemaphoreTake(web_mutex_, portMAX_DELAY);
     const bool waiting = command_buffer_.pending() > 0;
     xSemaphoreGive(web_mutex_);
+    worker_phase_ = 0; worker_progress_ms_ = worker_millis();
     const bool requested = xSemaphoreTake(requests_, waiting ? pdMS_TO_TICKS(1000) : portMAX_DELAY) == pdTRUE;
+    worker_phase_ = 1; worker_progress_ms_ = worker_millis();
     apply_runtime_config_();
+    network_probe_();
+    if (network_recovered_.exchange(false) && !protected_backoff_) { retry_at_ = 0; retry_until_ms_ = 0; failures_ = 0; }
     Command command;
     xSemaphoreTake(web_mutex_, portMAX_DELAY);
     const bool started = command_buffer_.start(*runtime_config_, worker_millis(), command);
@@ -131,13 +141,15 @@ void FritzboxAha::worker_run_() {
     }
     xSemaphoreGive(web_mutex_);
     if (started) {
+      worker_phase_ = 3;
       execute_command_(command);
       xSemaphoreTake(web_mutex_, portMAX_DELAY);
       const bool more = command_buffer_.pending() > 0;
       const bool deferred = command_buffer_.was_deferred();
       xSemaphoreGive(web_mutex_);
       if (more && !deferred) xSemaphoreGive(requests_);
-    } else if (requested) cycle_();
+    } else if (requested) { worker_phase_ = 2; cycle_(); }
+    worker_progress_ms_ = worker_millis();
   }
 }
 
@@ -276,13 +288,19 @@ void FritzboxAha::report_(const std::string &message, bool connected, bool authe
 
 void FritzboxAha::backoff_(uint32_t minimum_seconds) {
   if (failures_ < 5) ++failures_;
-  uint32_t seconds = std::max<uint32_t>(minimum_seconds, std::min<uint32_t>(900U, 30U << failures_));
+  uint32_t seconds = std::max<uint32_t>(minimum_seconds, minimum_seconds ? std::min<uint32_t>(900U, 30U << failures_) : 60U);
+  protected_backoff_ = minimum_seconds > 0;
   retry_at_ = worker_millis() + seconds * 1000U;
+  retry_until_ms_ = retry_at_; backoff_protected_ = protected_backoff_;
+  event_(3, 5, seconds);
 }
 
 FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::string &post) {
   HttpResult result;
-  struct Framing { bool has_length = false; bool chunked = false; } framing;
+  http_started_ms_ = worker_millis(); http_phase_ = 1;
+  const auto started = worker_millis();
+  HttpBudget budget(20000, started);
+  struct Framing { HttpBudget *budget; FritzboxAha *self; bool has_length = false; bool chunked = false; } framing{&budget, this};
   const auto url = "http://" + host_ + path;
   esp_http_client_config_t config = {};
   config.url = url.c_str();
@@ -295,6 +313,12 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
   config.user_agent = "FRITZ2MQTT/0.1";
   config.user_data = &framing;
   config.event_handler = [](esp_http_client_event_t *event) -> esp_err_t {
+    auto *state = static_cast<Framing *>(event->user_data);
+    if (event->event_id == HTTP_EVENT_ON_CONNECTED) {
+      state->self->http_phase_ = 2;
+      state->budget->connected(esp_http_client_get_socket(event->client));
+    }
+    else if (event->event_id == HTTP_EVENT_DISCONNECTED) state->budget->disconnected();
     if (event->event_id == HTTP_EVENT_ON_HEADER && event->header_key && event->header_value) {
       auto *f = static_cast<Framing *>(event->user_data);
       if (strcasecmp(event->header_key, "Content-Length") == 0) f->has_length = true;
@@ -307,11 +331,10 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
     return ESP_OK;
   };
   auto client = esp_http_client_init(&config);
-  if (!client) { result.error = ESP_ERR_NO_MEM; return result; }
+  if (!client) { result.error = ESP_ERR_NO_MEM; http_phase_ = 0; ++transport_failures_; return result; }
   const bool is_post = !post.empty();
   esp_http_client_set_method(client, is_post ? HTTP_METHOD_POST : HTTP_METHOD_GET);
   if (is_post) esp_http_client_set_header(client, "Content-Type", "application/x-www-form-urlencoded");
-  const auto started = worker_millis();
   int last_read = 0;
   auto remaining_timeout = [&]() {
     const uint32_t elapsed = worker_millis() - started;
@@ -324,6 +347,7 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
   result.error = esp_http_client_open(client, post.size());
   int task_errno = errno;
   bool ok = result.error == ESP_OK;
+  ok = ok && !budget.expired();
   if (ok && is_post) {
     result.stage = "write";
     size_t sent = 0;
@@ -340,7 +364,7 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
   int64_t length = 0;
   if (ok && !remaining_timeout()) ok = false;
   if (ok) {
-    result.stage = "headers";
+    result.stage = "headers"; http_phase_ = 3;
     errno = 0;
     length = esp_http_client_fetch_headers(client);
     task_errno = errno;
@@ -353,7 +377,7 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
   // Drain the internal response buffer even when IDF already reports completion.
   // The 7490 also uses close-delimited XML (neither length nor chunked header).
   while (ok) {
-    result.stage = "read";
+    result.stage = "read"; http_phase_ = 4;
     if (framing.has_length && !framing.chunked && result.body.size() == static_cast<size_t>(length)) {
       result.complete = true;
       break;
@@ -375,6 +399,8 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
     result.body.append(buffer, n);
     vTaskDelay(1);
   }
+  budget.disconnected();
+  if (budget.expired()) { ok = false; result.error = ESP_ERR_TIMEOUT; }
   result.complete = ok && result.complete;
   if (!result.complete && result.error == ESP_OK) result.error = last_read < 0 ? last_read : ESP_FAIL;
   // Never log path, headers, response bodies, credentials or session identifiers.
@@ -423,6 +449,10 @@ FritzboxAha::HttpResult FritzboxAha::http_(const std::string &path, const std::s
   }
   esp_http_client_close(client);
   esp_http_client_cleanup(client);
+  heap_after_http_ = esp_get_free_heap_size(); http_phase_ = 0;
+  if (result.status > 0) { last_transport_ok_ms_ = worker_millis(); transport_failures_ = 0; }
+  else ++transport_failures_;
+  event_(3, failed ? 2 : 1, result.error);
   return result;
 }
 
@@ -557,7 +587,7 @@ bool FritzboxAha::discover_devices_() {
   report_("Anmeldung erfolgreich; " + std::to_string(devices.device_count) + " Geraete gefunden",
           true, true, devices.device_count);
   failures_ = 0;
-  retry_at_ = 0;
+  retry_at_ = 0; retry_until_ms_ = 0; backoff_protected_ = false;
   return true;
 }
 

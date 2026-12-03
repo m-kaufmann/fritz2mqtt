@@ -12,3 +12,10 @@ Diese erste Quellfassung enthält eigene Gateway-Komponenten und Testadapter. De
 Kein Hersteller-Firmwarecode der FRITZ!Box wird mitgeliefert. Das Gateway nutzt deren AHA-HTTP-Schnittstelle. Herstellernamen bezeichnen kompatible Geräte.
 
 Jeder künftige Firmwaredownload benötigt den entsprechenden vollständigen Quellstand, erforderliche Buildskripte und Konfiguration sowie die Lizenz-/Urheberhinweise der enthaltenen Bestandteile. Das Root-LICENSE überschreibt keine Fremdlizenzen.
+
+## Lokale HTTP-Komponente ab 0.1.19
+
+`components/http_request` stammt aus ESPHome 2026.10.1. Lokale Änderungen schließen den HTTP-Container bei einem fehlgeschlagenen
+OTA-Download und ergänzen im IDF-Backend ein gemeinsames Zeitbudget sowie
+zuverlässige Clientbereinigung; Einzelheiten stehen in dessen UPSTREAM.md. Die ursprünglichen Lizenzbedingungen von
+ESPHome gelten weiterhin. Der Quelltext ist Bestandteil dieses Repositorys.

@@ -8,6 +8,9 @@
 #include "aha_protocol.h"
 #include "runtime_config.h"
 #include "command_buffer.h"
+#include "mqtt_subscriptions.h"
+#include "telemetry_buffer.h"
+#include "network_health.h"
 #include "http_request_body.h"
 #include "firmware_policy.h"
 #ifdef USE_FRITZ2MQTT_UPDATE
@@ -118,6 +121,8 @@ class FritzboxAha : public PollingComponent, public AsyncWebHandler, public wifi
   uint32_t web_observation_at_ = 0, web_revision_ = 0;
   std::vector<protocol::Thermostat> discovered_, web_devices_;
   std::string web_command_ain_, web_command_message_ = "Bereit", active_command_ain_, csrf_token_;
+  std::atomic<bool> network_recovered_{false};
+  bool protected_backoff_ = false;
   std::atomic<bool> wifi_restart_requested_{false}, network_ready_{false};
   std::atomic<bool> wifi_events_registered_{false}, ip_events_registered_{false};
   std::atomic<uint32_t> last_loop_ms_{0}, max_loop_gap_ms_{0};
@@ -125,6 +130,21 @@ class FritzboxAha : public PollingComponent, public AsyncWebHandler, public wifi
       last_disconnect_reason_{0}, ip_acquired_{0}, ip_lost_{0}, ap_starts_{0}, ap_stops_{0};
   uint32_t network_registration_attempt_ms_ = 0;
   void network_tick_();
+  void diagnostic_tick_();
+  std::string diagnostics_json_(bool events = true);
+  void network_probe_();
+  void event_(uint16_t subsystem, uint16_t code, int32_t value = 0);
+  struct DiagnosticEvent { uint32_t seq=0, at=0; uint16_t subsystem=0, code=0; int32_t value=0; };
+  portMUX_TYPE event_mux_ = portMUX_INITIALIZER_UNLOCKED;
+  DiagnosticEvent events_[64]{};
+  uint32_t event_sequence_=0;
+  std::atomic<uint32_t> worker_phase_{0}, worker_progress_ms_{0}, http_phase_{0}, http_started_ms_{0},
+      retry_until_ms_{0}, transport_failures_{0}, last_transport_ok_ms_{0}, last_web_ok_ms_{0},
+      probe_failures_{0}, probe_at_ms_{0}, probe_result_{0}, heap_after_http_{0};
+  std::atomic<bool> recovery_requested_{false}, backoff_protected_{false};
+  gateway::NetworkHealth health_;
+  uint32_t boot_id_=0, diagnostic_at_ms_=0, serial_event_cursor_=0;
+  std::atomic<uint32_t> recovery_count_{0};
   static void network_event_(void *arg, esp_event_base_t base, int32_t id, void *data);
   void wifi_loop_();
   struct WifiScanNetwork {
@@ -141,21 +161,33 @@ class FritzboxAha : public PollingComponent, public AsyncWebHandler, public wifi
   std::string wifi_scan_json_();
   struct MqttInput {
     char topic[161] = "", payload[33] = "";
-    uint32_t revision = 0, created_at = 0;
+    uint32_t revision = 0, created_at = 0, generation = 0;
+    uint8_t rejected = 0;
     bool retained = false, duplicate = false;
   };
   esp_mqtt_client_handle_t mqtt_client_ = nullptr;
-  QueueHandle_t mqtt_inputs_ = nullptr;
+  QueueHandle_t mqtt_inputs_ = nullptr, mqtt_ack_queue_ = nullptr, mqtt_notices_ = nullptr, mqtt_rejects_ = nullptr;
+  struct MqttNotice { char text[160]; };
+  TaskHandle_t mqtt_worker_ = nullptr;
+  gateway::TelemetryBuffer telemetry_;
+  std::atomic<uint32_t> mqtt_last_rx_ms_{0}, mqtt_last_ack_ms_{0}, mqtt_last_progress_ms_{0}, mqtt_phase_{0},
+      mqtt_outbox_bytes_{0}, mqtt_pending_metrics_{0}, mqtt_notice_drops_{0};
+  static void mqtt_worker_entry_(void *arg);
+  void mqtt_worker_run_();
+  void mqtt_tick_();
+  bool mqtt_setup_();
+  struct MqttAck { int id; bool accepted; uint32_t generation; };
+  gateway::Subscriptions subscriptions_;
   std::shared_ptr<const gateway::Config> mqtt_config_;
   std::string mqtt_client_id_, mqtt_status_text_ = "Start", mqtt_last_input_ = "Noch keine Nachricht";
   std::atomic<bool> mqtt_connected_{false}, mqtt_test_requested_{false};
   std::atomic<uint32_t> mqtt_generation_{0}, mqtt_active_revision_{0}, mqtt_rx_{0}, mqtt_ignored_{0},
       mqtt_rejected_{0}, mqtt_accepted_{0}, mqtt_acks_{0}, mqtt_subacks_{0};
-  uint32_t mqtt_seen_generation_ = 0, mqtt_last_observation_ = 0, mqtt_next_check_ = 0;
-  unsigned mqtt_subscriptions_ = 0;
+  uint32_t mqtt_last_observation_ = 0, mqtt_next_check_ = 0;
+  std::atomic<uint32_t> mqtt_seen_generation_{0}, mqtt_subscriptions_{0};
   void mqtt_loop_();
   void mqtt_publish_state_();
-  void mqtt_message_(const std::string &message);
+  void mqtt_message_(const char *message);
   bool mqtt_test_();
   static void mqtt_event_(void *arg, esp_event_base_t base, int32_t id, void *data);
   void init_web_();

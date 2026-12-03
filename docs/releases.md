@@ -16,3 +16,13 @@ Simulationen und des erfolgreichen ESP32-Builds freigegeben. Die
 Hardwareabnahme mit realen Befehlsgruppen steht noch aus.
 Das Release enthält OTA- und Factory-Firmware, die zugeordneten Quellen,
 Lizenztexte, Buildinformationen und Prüfsummen.
+
+## Stable 0.1.19
+
+Der Betreiber hat am 29.11.2026 die Veröffentlichung der Stabilitätskorrekturen
+im Stable-Kanal ausdrücklich vor seinem Gerätetest freigegeben. PR #7 bleibt
+bis zu dessen Abschluss offen; die Veröffentlichung erfolgt aus dem dort
+gesicherten Commit und wird durch den Release-Tag eindeutig zugeordnet.
+Lokale Tests und GitHub-Prüfungen sind erfolgreich. Die offenen Hardwaretests
+und die Grenzen der Ursachenklärung stehen in der
+[Stabilitätsanalyse](stability-review-2026-11-29.md).

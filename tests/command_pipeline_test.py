@@ -12,6 +12,7 @@ root = Path(__file__).resolve().parents[1]
 component = root / "components/fritzbox_aha"
 cpp = (component / "fritzbox_aha.cpp").read_text()
 web = (component / "gateway_web.cpp").read_text()
+mqtt = (component / "mqtt_worker.cpp").read_text()
 
 
 def method(source, first, following):
@@ -22,11 +23,11 @@ production = "\n".join([
     "void FritzboxAha::consume_result_() {\n" +
     method(cpp, "  CommandResult result;\n  if (command_results_", "  Snapshot next;") + "\n}\n",
     "void FritzboxAha::receive_(MqttEvent *e) {auto *self = this; switch(1) {\n" +
-    method(web, "    case MQTT_EVENT_DATA: {", "    default: break;") + "\n}}\n",
+    method(mqtt, "    case MQTT_EVENT_DATA: {", "    default: break;") + "\n}}\n",
     method(cpp, "void FritzboxAha::worker_run_()", "void FritzboxAha::request_target_temperature"),
     method(cpp, "void FritzboxAha::command_result_(", "void FritzboxAha::report_("),
     method(web, "bool FritzboxAha::queue_temperature_(", "bool FritzboxAha::status_led_ready"),
-    method(web, "void FritzboxAha::mqtt_loop_()", "  uint32_t now = web_millis();") + "\n}\n",
+    method(mqtt, "void FritzboxAha::mqtt_loop_()", "void FritzboxAha::mqtt_tick_()"),
 ])
 preamble = r"""
 #include "command_buffer.h"
@@ -60,7 +61,8 @@ int xSemaphoreTake(SemaphoreHandle_t s, uint32_t timeout) {
 }
 struct Input {
   char topic[161] = "", payload[33] = "";
-  uint32_t revision = 0, created_at = 0;
+  uint32_t revision = 0, created_at = 0, generation = 0;
+  uint8_t rejected=0;
   bool retained = false, duplicate = false;
 };
 constexpr int MQTT_EVENT_DATA = 1;
@@ -69,6 +71,7 @@ struct MqttEvent {
   int topic_len = 0, data_len = 0, total_data_len = 0, current_data_offset = 0;
   bool retain = false, dup = false;
 };
+struct Notice { char text[160]; };
 struct ResultMessage { char message[160] = ""; };
 struct Queue {
   std::deque<Input> inputs;
@@ -77,6 +80,7 @@ struct Queue {
 };
 using QueueHandle_t = Queue*;
 QueueHandle_t xQueueCreate(int, size_t) { assert(false); return nullptr; }
+int xQueueReceive(QueueHandle_t, Notice*, int) {return 0;}
 int xQueueReceive(QueueHandle_t q, Input *input, int) {
   if (q->inputs.empty()) return 0;
   *input = q->inputs.front(); q->inputs.pop_front(); return pdTRUE;
@@ -97,6 +101,13 @@ int xQueueReceive(QueueHandle_t q, ResultMessage *r, int) {
 struct FritzboxAha {
   using Command = gateway::CommandBuffer::Command;
   using MqttInput = Input;
+  using MqttNotice=Notice;
+  QueueHandle_t mqtt_notices_=nullptr;
+  Queue rejects;QueueHandle_t mqtt_rejects_=&rejects;
+  std::string mqtt_status_text_;
+  std::atomic<uint32_t> mqtt_generation_{0},mqtt_last_rx_ms_{0},mqtt_notice_drops_{0};
+  std::atomic<uint32_t> worker_phase_{0},worker_progress_ms_{0},retry_until_ms_{0};
+  void network_probe_() {}
   using CommandResult = ResultMessage;
   struct HttpResult { bool complete; int status; std::string body; };
   struct Sensor { void publish_state(const char*) {} };
@@ -107,6 +118,9 @@ struct FritzboxAha {
   std::atomic<bool> command_busy_{false}, network_ready_{true}, mqtt_connected_{true}, mqtt_test_requested_{false};
   struct Firmware { bool installing = false; } firmware_state_;
   int firmware_action_ = 0;
+  struct MqttAck { int id; bool accepted; };
+  Queue ack_queue;
+  QueueHandle_t mqtt_ack_queue_ = &ack_queue;
   Queue legacy_commands;
   QueueHandle_t commands_ = &legacy_commands;
   struct Observation { bool connected=true, authenticated=true; int device_count=8; } web_last_;
@@ -127,6 +141,9 @@ struct FritzboxAha {
   bool fail_write = false, fail_readback = false;
   bool login_ok = true; int preflight_failures = 0;
   bool wrote = false;
+  std::atomic<bool> network_recovered_{false};
+  bool protected_backoff_ = false;
+  uint8_t failures_ = 0;
   std::shared_ptr<const gateway::Config> config_copy_() { return runtime_config_; }
   void apply_runtime_config_() {}
   void cycle_() {}
@@ -187,6 +204,14 @@ preamble = preamble.replace("return f;", "return result;")
 
 scenarios = r"""
 int main() {
+  {
+    auto p=gateway_with(1);auto &f=*p;
+    Input old;std::snprintf(old.topic,sizeof(old.topic),"test/0");std::snprintf(old.payload,sizeof(old.payload),"16");
+    old.revision=7;old.created_at=ticks;old.generation=0;f.mqtt_generation_=1;
+    f.queue.inputs.push_back(old);f.mqtt_loop_();f.run();
+    assert(f.writes.empty() && f.mqtt_rejected_==1);
+  }
+
   for (int n : {3, 8}) {
     auto p = gateway_with(n); auto &f = *p;
     for (int repeat = 0; repeat < 12; ++repeat) {
@@ -338,8 +363,10 @@ int main() {
     MqttEvent e{"test/0","16",6,2,2};
     for(int i=0;i<33;++i)f.receive_(&e);
     assert(f.queue.inputs.size()==32 && f.mqtt_rejected_==1);
+    f.mqtt_loop_();
     assert(f.command_buffer_.diagnostic("0")->overflow==1);
     e.current_data_offset=1;f.receive_(&e);
+    f.mqtt_loop_();
     assert(f.command_buffer_.diagnostic("0")->rejected==2);
     while(!f.queue.inputs.empty())f.mqtt_loop_();
     f.run();assert(f.writes.size()==1);
@@ -360,6 +387,17 @@ int main() {
       const auto *d=f.command_buffer_.diagnostic(std::to_string(i));
       assert(d->attempted>=4 && d->attempted<=5 && d->last_attempted_target==20);
     }
+  }
+  {
+    auto p=gateway_with(3);auto &f=*p;
+    f.retry_at_=ticks+900000;f.network_recovered_=true;
+    for(int i=0;i<3;++i)f.input(i,"16");
+    f.run();assert(f.writes.size()==3);
+  }
+  {
+    auto p=gateway_with(3);auto &f=*p;
+    f.retry_at_=ticks+900000;f.protected_backoff_=true;f.network_recovered_=true;
+    f.input(0,"16");f.run();assert(f.writes.empty());
   }
   std::cout<<"PASS: production MQTT admission, worker wakeup/drain, per-device latest waiting target, neutral input, failures, age, revisions and fair repeated 3/8-device groups\n";
 }
