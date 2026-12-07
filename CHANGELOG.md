@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.1.21-dev – Dauerbetrieb ohne Entwicklungsaufzeichnung (07.12.2026)
+
+- Stabilitätsverbesserungen aus 0.1.20 bleiben erhalten: eigener MQTT-Worker, fairer Messwertpuffer, HTTP-/HTTPS-Zeitbudgets, sichere Bereinigung und begrenzte WLAN-Wiederherstellung.
+- Normales Betriebslogging auf INFO: Zustandswechsel, Warnungen und Fehler; keine periodischen Diagnosezeilen und keine erfolgreichen HTTP-Transaktionen im Log.
+- Entwicklungs-Ereignisring, separater Diagnose-Endpunkt, Paket-Traces und Mac-Beobachter entfernt. Keine Logdateien und keine regelmäßigen Log-Schreibvorgänge im Flash.
+- Bestehende Status-/Fehlerzähler und je ein letzter HTTP-Vorgang/Fehler bleiben begrenzt im RAM erhalten. Konfigurationsschema und MQTT-Topics bleiben kompatibel.
+- Lokaler Entwicklungsbuild; noch keine Veröffentlichung oder Geräteinstallation. [Umfang und Prüfung](docs/operating-firmware-2026-12-07.md).
+
 ## 0.1.20-dev – Stabilität und Logging (02.12.2026)
 
 - Eigene MQTT-Owner-Task; Hauptloop und SDK-Callbacks warten nicht mehr auf MQTT-Netzwerkoperationen.

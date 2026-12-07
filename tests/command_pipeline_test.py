@@ -106,7 +106,6 @@ struct FritzboxAha {
   Queue rejects;QueueHandle_t mqtt_rejects_=&rejects;
   std::string mqtt_status_text_;
   std::atomic<uint32_t> mqtt_generation_{0},mqtt_last_rx_ms_{0},mqtt_notice_drops_{0};
-  std::atomic<uint32_t> worker_phase_{0},worker_progress_ms_{0},retry_until_ms_{0};
   void network_probe_() {}
   using CommandResult = ResultMessage;
   struct HttpResult { bool complete; int status; std::string body; };

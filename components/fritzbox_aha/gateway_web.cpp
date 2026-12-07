@@ -203,7 +203,7 @@ void FritzboxAha::apply_runtime_config_() {
   if (c->revision == applied_revision_) return;
   if (c->host != host_ || c->username != username_ || c->password != password_) {
     host_ = c->host; username_ = c->username; password_ = c->password;
-    sid_.clear(); failures_ = 0; retry_at_ = 0; retry_until_ms_ = 0; protected_backoff_ = false; backoff_protected_ = false; discovered_.clear();
+    sid_.clear(); failures_ = 0; retry_at_ = 0; protected_backoff_ = false; backoff_protected_ = false; discovered_.clear();
   }
   applied_revision_ = c->revision;
 }
@@ -405,6 +405,10 @@ std::string FritzboxAha::status_json_() {
     network["last_disconnect_ms"] = last_disconnect_ms_.load();
     network["last_disconnect_reason"] = last_disconnect_reason_.load();
     network["ip_acquired"] = ip_acquired_.load(); network["ip_lost"] = ip_lost_.load();
+    network["recoveries"] = recovery_count_.load();
+    network["transport_failures"] = transport_failures_.load();
+    network["probe_failures"] = probe_failures_.load();
+    network["probe_result"] = probe_result_.load();
     network["ap_starts"] = ap_starts_.load(); network["ap_stops"] = ap_stops_.load();
     auto http = r["http"].to<JsonObject>();
     http["requests"] = web_http_requests_; http["failures"] = web_http_failures_;
@@ -424,6 +428,10 @@ std::string FritzboxAha::status_json_() {
     else http["last_failure"] = nullptr;
     r["mqtt"] = mqtt_status_text_;
     r["mqtt_connected"] = mqtt_connected_.load();
+    r["mqtt_generation"] = mqtt_generation_.load();
+    r["mqtt_pending_metrics"] = mqtt_pending_metrics_.load();
+    r["mqtt_outbox_bytes"] = mqtt_outbox_bytes_.load();
+    r["mqtt_notice_drops"] = mqtt_notice_drops_.load();
     r["mqtt_rx"] = mqtt_rx_.load(); r["mqtt_ignored"] = mqtt_ignored_.load();
     r["mqtt_rejected"] = mqtt_rejected_.load(); r["mqtt_accepted"] = mqtt_accepted_.load();
     r["mqtt_pubacks"] = mqtt_acks_.load(); r["mqtt_subacks"] = mqtt_subacks_.load();
@@ -514,7 +522,7 @@ bool FritzboxAha::canHandle(AsyncWebServerRequest *request) const {
 #endif
   if (url == "/") return !request->hasParam("esphome");
   return url == "/favicon.ico" || url == "/apple-touch-icon.png" || url == "/gateway/" || url == "/gateway" || url == "/gateway/api/status" ||
-         url == "/gateway/api/diagnostics" || url == "/gateway/api/firmware" || url == "/gateway/api/firmware/check" || url == "/gateway/api/firmware/install" ||
+         url == "/gateway/api/firmware" || url == "/gateway/api/firmware/check" || url == "/gateway/api/firmware/install" ||
          url == "/gateway/api/wifi/scan" || url == "/gateway/api/mqtt-test" || url == "/gateway/api/config" || url == "/gateway/api/target" || url == "/gateway/api/poll";
 }
 
@@ -553,7 +561,6 @@ void FritzboxAha::handleRequest(AsyncWebServerRequest *request) {
   };
   if (request->method() == HTTP_GET) {
     last_web_ok_ms_ = web_millis();
-    if (url == "/gateway/api/diagnostics") { serve_json_(request, 200, diagnostics_json_()); return; }
     if (url == "/favicon.ico") {
       request->send(request->beginResponse(200, "image/vnd.microsoft.icon", GATEWAY_FAVICON, sizeof(GATEWAY_FAVICON)));
       return;

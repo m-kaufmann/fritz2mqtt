@@ -64,6 +64,11 @@ Der MQTT-Host ist ein Hostname ohne `http://`. Rückmeldungen: QoS 1, retained. 
 
 ## Entwicklung und Updates
 
+Der Entwicklungsstand **0.1.21-dev** übernimmt die Stabilitätskorrekturen aus
+0.1.20 ohne dessen zusätzliche Entwicklungsaufzeichnung oder Mac-Beobachter.
+Das [Betriebslogging](docs/operating-firmware-2026-12-07.md) ist auf aktuelle
+Status-/Fehlerdaten im RAM und normale Live-Meldungen begrenzt.
+
 [Entwicklungs-/Releaseplan](docs/releases.md), [Lizenzhinweise](THIRD_PARTY_NOTICES.md), [Änderungsprotokoll](CHANGELOG.md).
 
 Vor Veröffentlichung fertiger Firmware: vollständiger Build, Tests auf Hardware, Lizenzinventar der tatsächlich eingebundenen Abhängigkeiten, Wiederherstellung und Erhalt bestehender Konfiguration prüfen. Der Tab „System / Firmware“ implementiert die HTTPS-Updateprüfung und eine ausdrücklich bestätigte Installation; siehe [Updatebeschreibung](docs/updates.md). Bestehende Geräte im Stable-Kanal finden neue Versionen unter **System / Firmware → Nach Updates suchen**.

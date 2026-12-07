@@ -1,7 +1,7 @@
 # Generic factory build: configure credentials and topics in the gateway UI.
 substitutions:
   name: fritz2mqtt
-  firmware_version: 0.1.20-dev
+  firmware_version: 0.1.21-dev
 esphome:
   name: ${name}
   name_add_mac_suffix: true
@@ -16,6 +16,9 @@ esp32:
   framework:
     type: esp-idf
 logger:
+  level: INFO
+  # Live operating messages only; no periodic development snapshots.
+  tx_buffer_size: 512
 time:
   - platform: sntp
     id: firmware_clock

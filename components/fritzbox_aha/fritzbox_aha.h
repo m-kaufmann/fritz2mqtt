@@ -130,20 +130,13 @@ class FritzboxAha : public PollingComponent, public AsyncWebHandler, public wifi
       last_disconnect_reason_{0}, ip_acquired_{0}, ip_lost_{0}, ap_starts_{0}, ap_stops_{0};
   uint32_t network_registration_attempt_ms_ = 0;
   void network_tick_();
-  void diagnostic_tick_();
-  std::string diagnostics_json_(bool events = true);
+  void network_health_tick_();
   void network_probe_();
-  void event_(uint16_t subsystem, uint16_t code, int32_t value = 0);
-  struct DiagnosticEvent { uint32_t seq=0, at=0; uint16_t subsystem=0, code=0; int32_t value=0; };
-  portMUX_TYPE event_mux_ = portMUX_INITIALIZER_UNLOCKED;
-  DiagnosticEvent events_[64]{};
-  uint32_t event_sequence_=0;
-  std::atomic<uint32_t> worker_phase_{0}, worker_progress_ms_{0}, http_phase_{0}, http_started_ms_{0},
-      retry_until_ms_{0}, transport_failures_{0}, last_transport_ok_ms_{0}, last_web_ok_ms_{0},
-      probe_failures_{0}, probe_at_ms_{0}, probe_result_{0}, heap_after_http_{0};
-  std::atomic<bool> recovery_requested_{false}, backoff_protected_{false};
+  std::atomic<uint32_t> transport_failures_{0}, last_transport_ok_ms_{0}, last_web_ok_ms_{0},
+      probe_failures_{0}, probe_at_ms_{0}, probe_result_{0};
+  std::atomic<bool> http_active_{false}, backoff_protected_{false};
   gateway::NetworkHealth health_;
-  uint32_t boot_id_=0, diagnostic_at_ms_=0, serial_event_cursor_=0;
+  uint32_t health_checked_ms_=0;
   std::atomic<uint32_t> recovery_count_{0};
   static void network_event_(void *arg, esp_event_base_t base, int32_t id, void *data);
   void wifi_loop_();
@@ -170,8 +163,8 @@ class FritzboxAha : public PollingComponent, public AsyncWebHandler, public wifi
   struct MqttNotice { char text[160]; };
   TaskHandle_t mqtt_worker_ = nullptr;
   gateway::TelemetryBuffer telemetry_;
-  std::atomic<uint32_t> mqtt_last_rx_ms_{0}, mqtt_last_ack_ms_{0}, mqtt_last_progress_ms_{0}, mqtt_phase_{0},
-      mqtt_outbox_bytes_{0}, mqtt_pending_metrics_{0}, mqtt_notice_drops_{0};
+  std::atomic<uint32_t> mqtt_last_rx_ms_{0}, mqtt_last_ack_ms_{0}, mqtt_outbox_bytes_{0},
+      mqtt_pending_metrics_{0}, mqtt_notice_drops_{0};
   static void mqtt_worker_entry_(void *arg);
   void mqtt_worker_run_();
   void mqtt_tick_();

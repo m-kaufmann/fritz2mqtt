@@ -19,9 +19,7 @@ bool FritzboxAha::mqtt_setup_() {
 void FritzboxAha::mqtt_worker_entry_(void *arg) { static_cast<FritzboxAha *>(arg)->mqtt_worker_run_(); }
 void FritzboxAha::mqtt_worker_run_() {
   while (true) {
-    mqtt_phase_ = 1;
     mqtt_tick_();
-    mqtt_last_progress_ms_ = web_millis(); mqtt_phase_ = 0;
     vTaskDelay(pdMS_TO_TICKS(100));
   }
 }
@@ -35,7 +33,6 @@ void FritzboxAha::mqtt_message_(const char *message) {
 void FritzboxAha::mqtt_event_(void *arg, esp_event_base_t, int32_t id, void *data) {
   auto *self = static_cast<FritzboxAha *>(arg);
   auto *e = static_cast<esp_mqtt_event_t *>(data);
-  if (id == MQTT_EVENT_CONNECTED || id == MQTT_EVENT_DISCONNECTED || id == MQTT_EVENT_ERROR) self->event_(5,id);
   switch (id) {
     case MQTT_EVENT_BEFORE_CONNECT: self->mqtt_message_("Verbindung wird aufgebaut"); break;
     case MQTT_EVENT_CONNECTED:

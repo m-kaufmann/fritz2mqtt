@@ -1,5 +1,12 @@
 # Entwicklungsdiagnose ab 0.1.20-dev
 
+**Historischer Entwicklungsstand:** Diese Instrumentierung gehörte zu
+0.1.20-dev (Commit `fd4b446`). Ab 0.1.21-dev sind Ereignisring, Diagnose-Endpunkt,
+periodische Ausgabe und Mac-Beobachter entfernt. Der damalige Beobachter wurde
+am 03.12.2026 beendet; es ist kein automatischer Start eingerichtet.
+Für die neue Firmware gilt [Betriebslogging](operating-firmware-2026-12-07.md).
+Die folgenden Angaben dokumentieren ausschließlich den früheren Versuch.
+
 Die numerische Diagnose enthält keine Passwörter, Session-IDs, URLs oder
 MQTT-Payloads. GET `/gateway/api/diagnostics` liefert einen aktuellen Snapshot
 und die letzten 64 Ereignisse. Eine neue zufällige `boot`-Kennung trennt Starts;
