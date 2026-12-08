@@ -1,14 +1,14 @@
 {
   "name": "FRITZ2MQTT · Stable",
-  "version": "0.1.19",
+  "version": "0.1.21",
   "builds": [
     {
       "chipFamily": "ESP32",
       "ota": {
-        "md5": "c4c7f8ee1a0960b642d335dc155b7821",
-        "path": "https://m-kaufmann.github.io/fritz2mqtt/firmware/esp32-4mb-v1/0.1.19/firmware.ota.bin",
-        "release_url": "https://github.com/m-kaufmann/fritz2mqtt/releases/tag/v0.1.19",
-        "summary": "Vollständige Konfigurationen, schnellere Wiederverbindung, begrenzte HTTP-Laufzeit und zuverlässige MQTT-Abonnements"
+        "md5": "aa601a435c2963bab6c4324e8ea24eaf",
+        "path": "https://m-kaufmann.github.io/fritz2mqtt/firmware/esp32-4mb-v1/0.1.21/firmware.ota.bin",
+        "release_url": "https://github.com/m-kaufmann/fritz2mqtt/releases/tag/v0.1.21",
+        "summary": "Stabiler MQTT-Worker, begrenzte HTTP-Laufzeiten und Betriebslogs; auf Espressif DevKitC-32E V4 geprüft"
       }
     }
   ]
