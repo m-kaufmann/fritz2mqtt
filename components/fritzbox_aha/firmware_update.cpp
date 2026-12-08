@@ -1,4 +1,5 @@
 #include "fritzbox_aha.h"
+#include "gateway_json.h"
 #include "esphome/components/json/json_util.h"
 #include "esphome/components/wifi/wifi_component.h"
 #include "esp_timer.h"
@@ -102,7 +103,7 @@ bool FritzboxAha::firmware_request_(bool install, const std::string &version, st
 
 std::string FritzboxAha::firmware_json_() {
   xSemaphoreTake(web_mutex_, portMAX_DELAY);
-  const std::string body = json::build_json([&](JsonObject r) {
+  const std::string body = gateway::build_json([&](JsonObject r) {
     r["enabled"] = false;
 #ifdef USE_FRITZ2MQTT_UPDATE
     r["enabled"] = firmware_update_ != nullptr;

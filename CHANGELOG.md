@@ -1,5 +1,41 @@
 # Änderungen
 
+## 0.1.21 – Stable (08.12.2026)
+
+- Eigener MQTT-Worker hält Netzwerkoperationen aus dem Hauptloop; begrenzter fairer Messwertpuffer und Revisions-/Generationsschutz.
+- HTTP-/HTTPS-Zeitbudgets greifen schon beim Versand der Anfrageheader; sichere Timer-/Socket-Bereinigung und keine automatische Wiederholung unklarer Stellversuche.
+- WLAN-Energiesparen deaktiviert; konservative Wiederherstellung nur bei anhaltendem Kommunikationsausfall, mit Schutz für OTA, Einrichtung und aktive Aufträge.
+- Begrenztes Betriebslogging statt Entwicklungsaufzeichnung: keine periodischen Dumps, kein Entwicklungs-Ereignisring, keine Paket-Traces und kein Mac-Beobachter. Status-/Fehlerzähler bleiben im RAM.
+- Konfiguration, Gerätezuordnungen und MQTT-Topics bleiben kompatibel.
+- Das originale **Espressif ESP32-DevKitC-32E V4 (4 MB)** erzielte im geprüften Aufbau gute Erreichbarkeit und Stabilität: rund 22 Stunden durchgehender Betrieb ohne Neustart, WLAN-/IP-Abbruch oder MQTT-Wiederverbindung.
+- Factory-/OTA-Datei mit exakt zugeordneten Quellen, Lizenzen und Prüfsummen. [Versionshinweise und Prüfbericht](docs/release-0.1.21.md).
+
+## 0.1.21-dev – Dauerbetrieb ohne Entwicklungsaufzeichnung (07.12.2026)
+
+- Stabilitätsverbesserungen aus 0.1.20 bleiben erhalten: eigener MQTT-Worker, fairer Messwertpuffer, HTTP-/HTTPS-Zeitbudgets, sichere Bereinigung und begrenzte WLAN-Wiederherstellung.
+- Normales Betriebslogging auf INFO: Zustandswechsel, Warnungen und Fehler; keine periodischen Diagnosezeilen und keine erfolgreichen HTTP-Transaktionen im Log.
+- Entwicklungs-Ereignisring, separater Diagnose-Endpunkt, Paket-Traces und Mac-Beobachter entfernt. Keine Logdateien und keine regelmäßigen Log-Schreibvorgänge im Flash.
+- Bestehende Status-/Fehlerzähler und je ein letzter HTTP-Vorgang/Fehler bleiben begrenzt im RAM erhalten. Konfigurationsschema und MQTT-Topics bleiben kompatibel.
+- Lokaler Entwicklungsbuild; noch keine Veröffentlichung oder Geräteinstallation. [Umfang und Prüfung](docs/operating-firmware-2026-12-07.md).
+
+## 0.1.20-dev – Stabilität und Logging (02.12.2026)
+
+- Eigene MQTT-Owner-Task; Hauptloop und SDK-Callbacks warten nicht mehr auf MQTT-Netzwerkoperationen.
+- Fairer begrenzter Messwertpuffer, neue wartende Werte je Topic und Schutz durch Clientgeneration.
+- HTTP-Abbruch bereits vor Anfrageheadern, gemeinsames Budget im HTTPS-Backend und sichere Clientbereinigung.
+- WLAN-Energiesparen NONE; begrenzte Wiederverbindung nach mehrfachem Transportausfall ohne Kommunikationsfortschritt.
+- Numerische Zustands-/Speicher-/Taskdiagnose und begrenzter Ereignisring; serielle Diagnose alle fünf Sekunden.
+- Mac-Beobachter für LAN und UART mit unabhängigen Timeouts und maximal 100 MiB rotierenden Logs.
+- Nur Entwicklungsprüfung am separaten Testgerät, kein Stable-Angebot. [Diagnosebeschreibung](docs/development-logging.md).
+
+## 0.1.19 – Stable (29.11.2026)
+
+- Vollständige Gateway-JSON-Ausgabe und validierte Speicherung großer Konfigurationen.
+- Wiederverbindung ohne alte Transport-Wartezeit, mit Erhalt von Anmeldesperren.
+- Zeitgesteuerter Abbruch langsamer HTTP-Anfragen und bestätigte MQTT-Abonnements mit Wiederholung bei Fehlern.
+- WLAN-Scan im Einrichtungs-AP und geschlossener OTA-HTTP-Fehlerpfad.
+- Analyse, lokale Prüfungen und offene Hardwareabnahme stehen in [Stabilitätsprüfung](docs/stability-review-2026-11-29.md).
+
 ## 0.1.18 – Stable (20.11.2026)
 
 - Gültige Stellaufträge für mehrere Geräte werden begrenzt gepuffert und im HTTP-Worker seriell abgearbeitet.

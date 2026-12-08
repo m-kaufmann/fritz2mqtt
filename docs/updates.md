@@ -2,7 +2,7 @@
 
 Der Tab **System / Firmware** prüft das fest konfigurierte Manifest seines Kanals und zeigt installierte/angebotene Version, Hardwareprofil und Ergebnis. Installation verlangt ein angekreuztes Bestätigungsfeld und den Klick auf „Update installieren“. Die API verlangt dieselbe konkrete Version sowie `confirm: true`, gültige Origin, CSRF-Token und JSON. Regelmäßige Updateprüfungen lösen keine Installation aus.
 
-Quelle: `https://m-kaufmann.github.io/fritz2mqtt/firmware/esp32-4mb-v1/stable/manifest.json`. Noch kein stabiler Kanal veröffentlicht. Ein nicht erreichbares Manifest wird als Fehler angezeigt und erlaubt keine Installation. GitHub Pages ist für den getrennten Testkanal eingerichtet; der stabile Kanal bietet weiterhin kein Manifest an.
+Quelle: `https://m-kaufmann.github.io/fritz2mqtt/firmware/esp32-4mb-v1/stable/manifest.json`. GitHub Pages stellt das Stable-Manifest und die versionsgebundenen OTA-Dateien bereit. Ein nicht erreichbares Manifest wird als Fehler angezeigt und erlaubt keine Installation.
 
 ## Download und Erhalt der Konfiguration
 
@@ -116,3 +116,26 @@ die Regeln und die lokal simulierten Fehlerfälle.
 Bestehende Geräte finden die Version unter **System / Firmware → Nach Updates
 suchen**. Die Installation erfolgt nach Bestätigung am Gateway. Die
 Hardwareabnahme mit realen zeitgleichen Befehlsgruppen steht noch aus.
+
+## Stable 0.1.19
+
+Der [stabile Download 0.1.19](https://github.com/m-kaufmann/fritz2mqtt/releases/tag/v0.1.19)
+enthält die [Stabilitätskorrekturen](stability-review-2026-11-29.md), Factory-/OTA-Datei,
+die exakten Build-Quellen, Lizenzen und Prüfsummen. Nach ausdrücklicher Freigabe
+wird die Version vor dem Gerätetest im Stable-Kanal angeboten; PR #7 bleibt
+für diesen Test offen. Die Installation erfolgt weiterhin ausschließlich nach
+Bestätigung unter **System / Firmware**.
+
+
+## Stable 0.1.21
+
+[Download 0.1.21](https://github.com/m-kaufmann/fritz2mqtt/releases/tag/v0.1.21)
+enthält den neu gebauten Stable-Stand für `esp32-4mb-v1` mit Factory-/OTA-Datei,
+exakten Build-Quellen, Abhängigkeiten, ursprünglichen Lizenztexten und SHA-256-Prüfsummen.
+Bestehende Gateways finden ihn unter **System / Firmware → Nach Updates suchen**.
+Die Installation startet nach ausdrücklicher Bestätigung am Gateway.
+WLAN, FRITZ!Box, MQTT, Gerätezuordnungen und Topics bleiben erhalten.
+
+Die stabile Fassung wird auch einem Gerät mit 0.1.21-dev als Update angeboten.
+Der [Prüfbericht](release-0.1.21.md) nennt die Verbesserungen und die guten
+Erreichbarkeits-/Stabilitätswerte des originalen Espressif ESP32-DevKitC-32E V4.

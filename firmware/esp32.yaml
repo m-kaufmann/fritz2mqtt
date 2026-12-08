@@ -1,7 +1,7 @@
 # Generic factory build: configure credentials and topics in the gateway UI.
 substitutions:
   name: fritz2mqtt
-  firmware_version: 0.1.18-dev
+  firmware_version: 0.1.21
 esphome:
   name: ${name}
   name_add_mac_suffix: true
@@ -16,6 +16,9 @@ esp32:
   framework:
     type: esp-idf
 logger:
+  level: INFO
+  # Live operating messages only; no periodic development snapshots.
+  tx_buffer_size: 512
 time:
   - platform: sntp
     id: firmware_clock
@@ -35,6 +38,7 @@ ota:
   - platform: esphome
   - platform: http_request
 wifi:
+  power_save_mode: NONE
   reboot_timeout: 0s
   ap:
     ssid: FRITZ2MQTT Setup
@@ -50,7 +54,7 @@ external_components:
   - source:
       type: local
       path: ../components
-    components: [fritzbox_aha]
+    components: [fritzbox_aha, http_request]
 fritzbox_aha:
   id: fritz_gateway
   firmware_update: gateway_firmware_update

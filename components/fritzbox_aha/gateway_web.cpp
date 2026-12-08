@@ -1,4 +1,5 @@
 #include "fritzbox_aha.h"
+#include "gateway_json.h"
 #include "gateway_page.h"
 #include "gateway_icon.h"
 #include "esphome/components/captive_portal/captive_portal.h"
@@ -94,7 +95,7 @@ void FritzboxAha::wifi_loop_() {
   const bool was_connected = network_ready_.exchange(connected);
   // Start only after association AND IP configuration. Do not wait for a poll
   // interval after boot/reconnect, and do not count missing WiFi as an AHA error.
-  if (connected && !was_connected) update();
+  if (connected && !was_connected) { network_recovered_ = true; update(); }
   if (!connected) return;
   xSemaphoreTake(web_mutex_, portMAX_DELAY);
   if (!runtime_config_->wifi_configured && runtime_config_->wifi[0].ssid.empty()) {
@@ -120,7 +121,7 @@ void FritzboxAha::wifi_scan_start_() {
   xSemaphoreGive(web_mutex_);
 
   auto *wifi = wifi::global_wifi_component;
-  if (!wifi->is_connected() || wifi->is_roaming()) {
+  if (wifi->is_roaming()) {
     wifi_scan_finish_({}, "WLAN verbindet sich gerade. Bitte erneut versuchen.");
     return;
   }
@@ -158,7 +159,7 @@ void FritzboxAha::on_wifi_scan_results(const wifi::wifi_scan_vector_t<wifi::WiFi
   cancel_timeout("wifi_scan");
 
   std::vector<WifiScanNetwork> networks;
-  if (wifi::global_wifi_component->is_connected()) {
+  {
     for (const auto &result : results) {
       bool locked = false;
       if (wifi::should_show_scan_entry(results, result, locked))
@@ -182,7 +183,7 @@ void FritzboxAha::wifi_scan_finish_(std::vector<WifiScanNetwork> networks, const
 
 std::string FritzboxAha::wifi_scan_json_() {
   xSemaphoreTake(web_mutex_, portMAX_DELAY);
-  auto body = json::build_json([&](JsonObject root) {
+  auto body = gateway::build_json([&](JsonObject root) {
     root["busy"] = wifi_scan_pending_ || wifi_scan_running_;
     if (wifi_scan_error_) root["error"] = wifi_scan_error_;
     auto aps = root["aps"].to<JsonArray>();
@@ -202,13 +203,13 @@ void FritzboxAha::apply_runtime_config_() {
   if (c->revision == applied_revision_) return;
   if (c->host != host_ || c->username != username_ || c->password != password_) {
     host_ = c->host; username_ = c->username; password_ = c->password;
-    sid_.clear(); failures_ = 0; retry_at_ = 0; discovered_.clear();
+    sid_.clear(); failures_ = 0; retry_at_ = 0; protected_backoff_ = false; backoff_protected_ = false; discovered_.clear();
   }
   applied_revision_ = c->revision;
 }
 
 std::string FritzboxAha::config_json_(const gateway::Config &c, bool secrets) {
-  return json::build_json([&](JsonObject r) {
+  return gateway::build_json([&](JsonObject r) {
     r["schema"] = 1; r["revision"] = c.revision; r["location"] = c.location;
     r["host"] = c.host; r["username"] = c.username;
     r["fritz_password_set"] = !c.password.empty();
@@ -291,7 +292,8 @@ bool FritzboxAha::decode_config_(const std::string &body, const gateway::Config 
     }
     if (!r["devices"].is<JsonArray>() || r["devices"].size() > gateway::MAX_DEVICES) return false;
     out.devices.clear();
-    for (auto row : r["devices"].as<JsonArray>()) {
+    const auto device_rows = r["devices"].as<JsonArray>();
+    for (auto row : device_rows) {
       gateway::Device d;
       if (!string_field(row["ain"], d.ain) || !string_field(row["name"], d.name) || !string_field(row["unit"], d.unit) ||
           !string_field(row["base"], d.base) || !row["enabled"].is<bool>() ||
@@ -314,7 +316,10 @@ bool FritzboxAha::decode_config_(const std::string &body, const gateway::Config 
 
 bool FritzboxAha::save_config_(const gateway::Config &c) {
   auto body = config_json_(c, true);
-  if (body.size() > CONFIG_LIMIT) return false;
+  if (body.empty() || body.size() > CONFIG_LIMIT) return false;
+  gateway::Config verified;
+  std::string error;
+  if (!decode_config_(body, c, verified, error)) return false;
   nvs_handle_t handle;
   if (nvs_open(storage_namespace_.c_str(), NVS_READWRITE, &handle) != ESP_OK) return false;
   bool ok = nvs_set_blob(handle, "config_v1", body.data(), body.size()) == ESP_OK && nvs_commit(handle) == ESP_OK;
@@ -371,8 +376,8 @@ bool FritzboxAha::status_led_ready() {
     for (const auto &device : runtime_config_->devices)
       if (device.enabled && !device.command_topic.empty()) expected++;
   }
-  const bool ready = runtime_config_ && mqtt_config_ &&
-      runtime_config_->revision == mqtt_config_->revision &&
+  const bool ready = runtime_config_ &&
+      runtime_config_->revision == mqtt_active_revision_.load() &&
       web_revision_ == runtime_config_->revision &&
       web_last_.connected && web_last_.authenticated && web_last_.device_count >= 0 &&
       web_millis() - web_observation_at_ <= 120000 &&
@@ -384,7 +389,7 @@ bool FritzboxAha::status_led_ready() {
 
 std::string FritzboxAha::status_json_() {
   xSemaphoreTake(web_mutex_, portMAX_DELAY);
-  std::string body = json::build_json([&](JsonObject r) {
+  std::string body = gateway::build_json([&](JsonObject r) {
     r["csrf"] = csrf_token_; r["revision"] = runtime_config_->revision;
     r["location"] = runtime_config_->location;
     bool fresh = web_revision_ == runtime_config_->revision && web_last_.device_count >= 0 && web_millis() - web_observation_at_ <= 120000;
@@ -400,6 +405,10 @@ std::string FritzboxAha::status_json_() {
     network["last_disconnect_ms"] = last_disconnect_ms_.load();
     network["last_disconnect_reason"] = last_disconnect_reason_.load();
     network["ip_acquired"] = ip_acquired_.load(); network["ip_lost"] = ip_lost_.load();
+    network["recoveries"] = recovery_count_.load();
+    network["transport_failures"] = transport_failures_.load();
+    network["probe_failures"] = probe_failures_.load();
+    network["probe_result"] = probe_result_.load();
     network["ap_starts"] = ap_starts_.load(); network["ap_stops"] = ap_stops_.load();
     auto http = r["http"].to<JsonObject>();
     http["requests"] = web_http_requests_; http["failures"] = web_http_failures_;
@@ -419,6 +428,10 @@ std::string FritzboxAha::status_json_() {
     else http["last_failure"] = nullptr;
     r["mqtt"] = mqtt_status_text_;
     r["mqtt_connected"] = mqtt_connected_.load();
+    r["mqtt_generation"] = mqtt_generation_.load();
+    r["mqtt_pending_metrics"] = mqtt_pending_metrics_.load();
+    r["mqtt_outbox_bytes"] = mqtt_outbox_bytes_.load();
+    r["mqtt_notice_drops"] = mqtt_notice_drops_.load();
     r["mqtt_rx"] = mqtt_rx_.load(); r["mqtt_ignored"] = mqtt_ignored_.load();
     r["mqtt_rejected"] = mqtt_rejected_.load(); r["mqtt_accepted"] = mqtt_accepted_.load();
     r["mqtt_pubacks"] = mqtt_acks_.load(); r["mqtt_subacks"] = mqtt_subacks_.load();
@@ -514,6 +527,11 @@ bool FritzboxAha::canHandle(AsyncWebServerRequest *request) const {
 }
 
 void FritzboxAha::serve_json_(AsyncWebServerRequest *request, int code, const std::string &body) {
+  if (body.empty()) {
+    auto *failed = request->beginResponse(500, "application/json", "{\"error\":\"Antwortspeicher erschoepft\"}");
+    request->send(failed);
+    return;
+  }
   auto *response = request->beginResponse(code, "application/json; charset=utf-8", body);
   // ESPHome IDF 2026.6.4 maps most status codes (including 202) to 500.
   // Set the actual IDF status after beginResponse(), which initializes it.
@@ -539,9 +557,10 @@ void FritzboxAha::handleRequest(AsyncWebServerRequest *request) {
   char buffer[AsyncWebServerRequest::URL_BUF_SIZE];
   auto url = request->url_to(buffer);
   auto fail = [&](int code, const std::string &message) {
-    std::string body = json::build_json([&](JsonObject r) { r["error"] = message; }); serve_json_(request, code, body);
+    std::string body = gateway::build_json([&](JsonObject r) { r["error"] = message; }); serve_json_(request, code, body);
   };
   if (request->method() == HTTP_GET) {
+    last_web_ok_ms_ = web_millis();
     if (url == "/favicon.ico") {
       request->send(request->beginResponse(200, "image/vnd.microsoft.icon", GATEWAY_FAVICON, sizeof(GATEWAY_FAVICON)));
       return;
@@ -609,7 +628,7 @@ void FritzboxAha::handleRequest(AsyncWebServerRequest *request) {
       return;
     }
     xSemaphoreTake(web_mutex_, portMAX_DELAY);
-    if (!network_ready_ || wifi_restart_requested_ || firmware_state_.installing || firmware_action_ == 2) {
+    if (wifi_restart_requested_ || firmware_state_.installing || firmware_action_ == 2) {
       xSemaphoreGive(web_mutex_);
       fail(409, "WLAN-Scan gerade nicht verfuegbar");
       return;
@@ -666,210 +685,4 @@ void FritzboxAha::handleRequest(AsyncWebServerRequest *request) {
   }
   fail(404, "Nicht gefunden");
 }
-void FritzboxAha::mqtt_message_(const std::string &message) {
-  xSemaphoreTake(web_mutex_, portMAX_DELAY);
-  mqtt_status_text_ = message;
-  xSemaphoreGive(web_mutex_);
-}
-
-void FritzboxAha::mqtt_event_(void *arg, esp_event_base_t, int32_t id, void *data) {
-  auto *self = static_cast<FritzboxAha *>(arg);
-  auto *e = static_cast<esp_mqtt_event_t *>(data);
-  switch (id) {
-    case MQTT_EVENT_BEFORE_CONNECT: self->mqtt_message_("Verbindung wird aufgebaut"); break;
-    case MQTT_EVENT_CONNECTED:
-      self->mqtt_connected_ = true;
-      self->mqtt_generation_++;
-      self->mqtt_message_("Verbunden");
-      break;
-    case MQTT_EVENT_DISCONNECTED:
-      if (self->mqtt_connected_.exchange(false)) self->mqtt_message_("Verbindung unterbrochen; erneuter Versuch automatisch");
-      self->mqtt_subacks_ = 0;
-      break;
-    case MQTT_EVENT_SUBSCRIBED: self->mqtt_subacks_++; break;
-    case MQTT_EVENT_PUBLISHED: self->mqtt_acks_++; break;
-    case MQTT_EVENT_ERROR:
-      self->mqtt_message_(e->error_handle && e->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED ?
-          "Broker lehnt Anmeldung ab; Zugang und Berechtigung pruefen" : "Netzwerk/TLS-Fehler; Broker und Port pruefen");
-      break;
-    case MQTT_EVENT_DATA: {
-      self->mqtt_rx_++;
-      auto reject_input = [&](const char *reason, bool overflow = false) {
-        self->mqtt_rejected_++;
-        if (!e->topic || e->topic_len < 1 || e->topic_len > 160 ||
-            std::memchr(e->topic, '\0', e->topic_len)) return;
-        xSemaphoreTake(self->web_mutex_, portMAX_DELAY);
-        const auto *device = gateway::command_device(*self->runtime_config_,
-            std::string(e->topic, e->topic_len), false);
-        if (device) self->command_buffer_.reject(device->ain, reason, web_millis(), overflow);
-        xSemaphoreGive(self->web_mutex_);
-      };
-      if (!self->mqtt_inputs_ || !e->data || !e->topic || e->current_data_offset != 0 || e->total_data_len != e->data_len ||
-          e->data_len < 1 || e->data_len > 32 || e->topic_len < 1 || e->topic_len > 160 ||
-          std::memchr(e->data, '\0', e->data_len) || std::memchr(e->topic, '\0', e->topic_len)) {
-        reject_input("MQTT-Nachricht unvollstaendig oder ungueltig"); break;
-      }
-      MqttInput input;
-      std::memcpy(input.topic, e->topic, e->topic_len);
-      std::memcpy(input.payload, e->data, e->data_len);
-      input.retained = e->retain; input.duplicate = e->dup;
-      input.revision = self->mqtt_active_revision_.load(); input.created_at = web_millis();
-      if (xQueueSend(self->mqtt_inputs_, &input, 0) != pdTRUE)
-        reject_input("MQTT-Empfangspuffer voll", true);
-      break;
-    }
-    default: break;
-  }
-}
-
-void FritzboxAha::mqtt_loop_() {
-  if (!mqtt_inputs_) {
-    mqtt_inputs_ = xQueueCreate(32, sizeof(MqttInput));
-    if (!mqtt_inputs_) { mqtt_message_("MQTT-Empfangsspeicher fehlt"); return; }
-  }
-  auto c = config_copy_();
-  if (mqtt_test_requested_.exchange(false)) mqtt_test_();
-  MqttInput input;
-  if (xQueueReceive(mqtt_inputs_, &input, 0) == pdTRUE) {
-    std::string result;
-    float target = NAN;
-    const auto *device = gateway::command_device(*c, input.topic);
-    const auto *diagnostic_device = gateway::command_device(*c, input.topic, false);
-    const auto parsed = device && device->outlet ? gateway::parse_switch_payload(input.payload, target) :
-        gateway::parse_target_payload(input.payload, target);
-    if (input.retained || input.duplicate || input.revision != c->revision ||
-        web_millis() - input.created_at > 10000 || !mqtt_connected_ || !device) {
-      mqtt_rejected_++; result = "Nicht gesendet: gespeicherte/doppelte/veraltete Nachricht oder keine Freigabe";
-    } else if (parsed == gateway::TargetPayload::IGNORE) {
-      mqtt_ignored_++; result = "Kein Stellauftrag (9.9); nichts an FRITZ!Box gesendet";
-      xSemaphoreTake(web_mutex_, portMAX_DELAY);
-      command_buffer_.ignore(device->ain, web_millis());
-      xSemaphoreGive(web_mutex_);
-    } else if (parsed == gateway::TargetPayload::INVALID) {
-      mqtt_rejected_++; result = "Nicht gesendet: ungueltiger MQTT-Sollwert";
-    } else {
-      std::string error;
-      if (queue_temperature_(device->ain, target, error, input.revision, device->outlet, input.created_at)) {
-        mqtt_accepted_++; result = "MQTT-Auftrag angenommen; FRITZ!Box-Rueckmeldung wird geprueft";
-      } else { mqtt_rejected_++; result = error; }
-    }
-    xSemaphoreTake(web_mutex_, portMAX_DELAY);
-    if (diagnostic_device && (!device || input.retained || input.duplicate || input.revision != c->revision ||
-        web_millis() - input.created_at > 10000 || !mqtt_connected_ ||
-        parsed == gateway::TargetPayload::INVALID))
-      command_buffer_.reject(diagnostic_device->ain, result, web_millis());
-    mqtt_last_input_ = result;
-    xSemaphoreGive(web_mutex_);
-  }
-  uint32_t now = web_millis();
-  if (mqtt_next_check_ && static_cast<int32_t>(now - mqtt_next_check_) < 0) return;
-  mqtt_next_check_ = now + 1000;
-  if (!mqtt_config_ || c->revision != mqtt_config_->revision) {
-    if (mqtt_client_) {
-      mqtt_connected_ = false;
-      esp_mqtt_client_stop(mqtt_client_);
-      esp_mqtt_client_destroy(mqtt_client_);
-      mqtt_client_ = nullptr;
-    }
-    mqtt_config_ = c; mqtt_active_revision_ = c->revision;
-    mqtt_seen_generation_ = mqtt_generation_.load(); mqtt_last_observation_ = 0;
-    mqtt_subscriptions_ = 0; mqtt_subacks_ = 0;
-  }
-  if (c->mqtt_host.empty()) { mqtt_message_("Nicht eingerichtet"); return; }
-  if (!wifi::global_wifi_component->is_connected()) { mqtt_message_("Warte auf WLAN"); return; }
-  if (!mqtt_client_) {
-    if (c->mqtt_tls && std::time(nullptr) < 1700000000) {
-      if (!esp_sntp_enabled()) {
-        esp_sntp_setoperatingmode(SNTP_OPMODE_POLL);
-        static char ntp_server[] = "pool.ntp.org";
-        esp_sntp_setservername(0, ntp_server);
-        esp_sntp_init();
-      }
-      mqtt_message_("TLS: Warte auf NTP-Uhrzeit"); return;
-    }
-    mqtt_client_id_ = "fritz2mqtt-" + get_mac_address();
-    esp_mqtt_client_config_t cfg{};
-    cfg.broker.address.hostname = mqtt_config_->mqtt_host.c_str();
-    cfg.broker.address.port = mqtt_config_->mqtt_port;
-    cfg.broker.address.transport = c->mqtt_tls ? MQTT_TRANSPORT_OVER_SSL : MQTT_TRANSPORT_OVER_TCP;
-    if (c->mqtt_tls) cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
-    cfg.credentials.client_id = mqtt_client_id_.c_str();
-    if (!c->mqtt_username.empty()) cfg.credentials.username = mqtt_config_->mqtt_username.c_str();
-    if (!c->mqtt_password.empty()) cfg.credentials.authentication.password = mqtt_config_->mqtt_password.c_str();
-    cfg.session.keepalive = 30;
-    cfg.session.disable_clean_session = false;
-    cfg.session.protocol_ver = MQTT_PROTOCOL_V_3_1_1;
-    cfg.network.timeout_ms = 1500;
-    cfg.network.reconnect_timeout_ms = 10000;
-    cfg.buffer.size = 1024;
-    cfg.task.stack_size = 6144;
-    cfg.outbox.limit = 8192;
-    mqtt_client_ = esp_mqtt_client_init(&cfg);
-    if (!mqtt_client_ || esp_mqtt_client_register_event(mqtt_client_, MQTT_EVENT_ANY, mqtt_event_, this) != ESP_OK ||
-        esp_mqtt_client_start(mqtt_client_) != ESP_OK) {
-      if (mqtt_client_) { esp_mqtt_client_destroy(mqtt_client_); mqtt_client_ = nullptr; }
-      mqtt_message_("MQTT konnte nicht gestartet werden"); mqtt_next_check_ = now + 10000;
-    }
-    return;
-  }
-  if (!mqtt_connected_) return;
-  auto generation = mqtt_generation_.load();
-  if (generation != mqtt_seen_generation_) {
-    mqtt_seen_generation_ = generation; mqtt_subscriptions_ = 0; mqtt_subacks_ = 0;
-    for (const auto &d : c->devices) if (d.enabled && !d.command_topic.empty()) {
-      // QoS 0 and a clean session: no queued or retransmitted actuator commands.
-      if (esp_mqtt_client_subscribe(mqtt_client_, d.command_topic.c_str(), 0) >= 0) mqtt_subscriptions_++;
-      else mqtt_message_("Verbunden; Topic-Abonnement fehlgeschlagen");
-    }
-    mqtt_last_observation_ = 0;
-  }
-  mqtt_publish_state_();
-}
-
-void FritzboxAha::mqtt_publish_state_() {
-  std::vector<protocol::Thermostat> devices;
-  uint32_t observed;
-  xSemaphoreTake(web_mutex_, portMAX_DELAY);
-  observed = web_observation_at_;
-  bool fresh = runtime_config_->revision == mqtt_config_->revision && web_revision_ == mqtt_config_->revision && web_last_.device_count >= 0 &&
-      web_last_.authenticated && web_last_.connected && web_millis() - observed <= 120000;
-  if (fresh && observed != mqtt_last_observation_) devices = web_devices_;
-  xSemaphoreGive(web_mutex_);
-  if (!fresh || observed == mqtt_last_observation_) return;
-  bool sent = true;
-  for (const auto &d : mqtt_config_->devices) {
-    for (const auto &t : devices) if (t.ain == d.ain && t.outlet == d.outlet && t.present == "1") {
-      auto publish = [&](const std::string &topic, double value, const char *format = "%.1f") {
-        if (topic.empty() || !std::isfinite(value)) return;
-        char payload[24]; std::snprintf(payload, sizeof(payload), format, value);
-        // Retained measurements, with bounded outbox and broker PUBACK evidence.
-        if (esp_mqtt_client_enqueue(mqtt_client_, topic.c_str(), payload, 0, 1, true, false) < 0) sent = false;
-      };
-      if (d.outlet) {
-        const int state = protocol::outlet_state(t);
-        if (state >= 0) publish(d.state_topic, state, "%.0f");
-        publish(d.power_topic, protocol::meter_value(t.power), "%.3f");
-        publish(d.energy_topic, protocol::meter_value(t.energy), "%.3f");
-        publish(d.voltage_topic, protocol::meter_value(t.voltage), "%.3f");
-        publish(d.temperature_topic, protocol::decimal_temperature(t.celsius));
-        break;
-      }
-      publish(d.actual_topic, protocol::actual_temperature(t));
-      publish(d.target_topic, protocol::target_temperature(t));
-      publish(d.battery_topic, protocol::battery_percent(t), "%.0f");
-    }
-  }
-  if (sent) mqtt_last_observation_ = observed;
-}
-
-bool FritzboxAha::mqtt_test_() {
-  // Broker round trip uses only the reserved sentinel, never a thermostat value.
-  if (!mqtt_client_ || !mqtt_connected_ || !mqtt_config_) return false;
-  auto c = config_copy_();
-  if (c->revision != mqtt_config_->revision || !mqtt_subacks_) return false;
-  for (const auto &d : c->devices) if (d.enabled && !d.command_topic.empty())
-    return esp_mqtt_client_enqueue(mqtt_client_, d.command_topic.c_str(), "9.9", 3, 0, false, true) >= 0;
-  return false;
-}
-
 }  // namespace esphome::fritzbox_aha
