@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.1.21 – Stable (08.12.2026)
+
+- Eigener MQTT-Worker hält Netzwerkoperationen aus dem Hauptloop; begrenzter fairer Messwertpuffer und Revisions-/Generationsschutz.
+- HTTP-/HTTPS-Zeitbudgets greifen schon beim Versand der Anfrageheader; sichere Timer-/Socket-Bereinigung und keine automatische Wiederholung unklarer Stellversuche.
+- WLAN-Energiesparen deaktiviert; konservative Wiederherstellung nur bei anhaltendem Kommunikationsausfall, mit Schutz für OTA, Einrichtung und aktive Aufträge.
+- Begrenztes Betriebslogging statt Entwicklungsaufzeichnung: keine periodischen Dumps, kein Entwicklungs-Ereignisring, keine Paket-Traces und kein Mac-Beobachter. Status-/Fehlerzähler bleiben im RAM.
+- Konfiguration, Gerätezuordnungen und MQTT-Topics bleiben kompatibel.
+- Das originale **Espressif ESP32-DevKitC-32E V4 (4 MB)** erzielte im geprüften Aufbau gute Erreichbarkeit und Stabilität: rund 22 Stunden durchgehender Betrieb ohne Neustart, WLAN-/IP-Abbruch oder MQTT-Wiederverbindung.
+- Factory-/OTA-Datei mit exakt zugeordneten Quellen, Lizenzen und Prüfsummen. [Versionshinweise und Prüfbericht](docs/release-0.1.21.md).
+
 ## 0.1.21-dev – Dauerbetrieb ohne Entwicklungsaufzeichnung (07.12.2026)
 
 - Stabilitätsverbesserungen aus 0.1.20 bleiben erhalten: eigener MQTT-Worker, fairer Messwertpuffer, HTTP-/HTTPS-Zeitbudgets, sichere Bereinigung und begrenzte WLAN-Wiederherstellung.

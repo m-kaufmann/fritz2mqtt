@@ -125,3 +125,17 @@ die exakten Build-Quellen, Lizenzen und Prüfsummen. Nach ausdrücklicher Freiga
 wird die Version vor dem Gerätetest im Stable-Kanal angeboten; PR #7 bleibt
 für diesen Test offen. Die Installation erfolgt weiterhin ausschließlich nach
 Bestätigung unter **System / Firmware**.
+
+
+## Stable 0.1.21
+
+[Download 0.1.21](https://github.com/m-kaufmann/fritz2mqtt/releases/tag/v0.1.21)
+enthält den neu gebauten Stable-Stand für `esp32-4mb-v1` mit Factory-/OTA-Datei,
+exakten Build-Quellen, Abhängigkeiten, ursprünglichen Lizenztexten und SHA-256-Prüfsummen.
+Bestehende Gateways finden ihn unter **System / Firmware → Nach Updates suchen**.
+Die Installation startet nach ausdrücklicher Bestätigung am Gateway.
+WLAN, FRITZ!Box, MQTT, Gerätezuordnungen und Topics bleiben erhalten.
+
+Die stabile Fassung wird auch einem Gerät mit 0.1.21-dev als Update angeboten.
+Der [Prüfbericht](release-0.1.21.md) nennt die Verbesserungen und die guten
+Erreichbarkeits-/Stabilitätswerte des originalen Espressif ESP32-DevKitC-32E V4.

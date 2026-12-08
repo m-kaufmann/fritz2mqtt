@@ -1,7 +1,7 @@
 # Generic factory build: configure credentials and topics in the gateway UI.
 substitutions:
   name: fritz2mqtt
-  firmware_version: 0.1.21-dev
+  firmware_version: 0.1.21
 esphome:
   name: ${name}
   name_add_mac_suffix: true

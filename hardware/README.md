@@ -2,6 +2,12 @@
 
 [Schaltplan](wiring.svg) · [Gehäuse](enclosure.stl)
 
+Das originale **Espressif ESP32-DevKitC-32E V4 mit 4 MB Flash** erzielte im
+geprüften Aufbau mit 0.1.21-dev gute Erreichbarkeit und Stabilität. Über rund
+22 Stunden blieb es ohne Neustart, WLAN-/IP-Abbruch oder MQTT-Wiederverbindung.
+Messbedingungen und Grenzen stehen im [Prüfbericht zu 0.1.21](../docs/release-0.1.21.md).
+Die folgenden Fotos und Anschlüsse dokumentieren den bereits vorhandenen Aufbau.
+
 ![Montiertes Gateway](assembled.jpg)
 
 ![Innenaufbau](inside.jpg)

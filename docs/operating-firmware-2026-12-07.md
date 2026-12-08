@@ -1,5 +1,8 @@
 # 0.1.21-dev – begrenztes Betriebslogging
 
+Historischer Implementierungsnachweis. Die nachfolgende Geräteprüfung und
+Freigabe als 0.1.21 Stable stehen im [Releasebericht](release-0.1.21.md).
+
 Auftrag vom 07.12.2026: Die Stabilitätsverbesserungen aus 0.1.20 übernehmen,
 zusätzliche Entwicklungslogs und Mac-Beobachtung entfernen. Der passende
 Entwurfs-PR #7 bleibt die Arbeitsbasis. Er wird bewusst auf dem dort bereits

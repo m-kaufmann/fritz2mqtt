@@ -2,7 +2,7 @@
 
 Ein eigenständiges ESP32-Gateway zwischen FRITZ!Box-Smart-Home-Geräten und MQTT. Die FRITZ!Box übernimmt DECT; der ESP32 liest ihre lokale AHA-Schnittstelle und übersetzt MQTT-Stellaufträge. Weder Home Assistant noch ein bestimmtes übergeordnetes Automationssystem sind zum Betrieb erforderlich.
 
-**Stabile Firmware für ESP32 mit 4 MB Flash:** [Download 0.1.19](https://github.com/m-kaufmann/fritz2mqtt/releases/tag/v0.1.19) mit Factory- und OTA-Datei, Quellen, Lizenzen und Prüfsummen. Die Neuerungen stehen im [Änderungsprotokoll](CHANGELOG.md).
+**Stabile Firmware für ESP32 mit 4 MB Flash:** [Download 0.1.21](https://github.com/m-kaufmann/fritz2mqtt/releases/tag/v0.1.21) mit Factory- und OTA-Datei, Quellen, Lizenzen und Prüfsummen. Die Neuerungen stehen im [Änderungsprotokoll](CHANGELOG.md).
 
 ## Funktionen
 
@@ -17,7 +17,7 @@ Ein eigenständiges ESP32-Gateway zwischen FRITZ!Box-Smart-Home-Geräten und MQT
 
 ## Hardware
 
-AZ-Delivery Dev Kit C / ESP32-WROOM-32; Buildprofil zunächst ESP32 mit 4 MB Flash. [Schaltplan](hardware/wiring.svg), [Gehäuse-STL](hardware/enclosure.stl), [Aufbau](hardware/README.md).
+ESP32 mit 4 MB Flash. Das originale **Espressif ESP32-DevKitC-32E V4** erzielte im geprüften Aufbau gute Erreichbarkeit und Stabilität: rund 22 Stunden ohne Neustart, WLAN-/IP-Abbruch oder MQTT-Wiederverbindung. [Prüfbericht](docs/release-0.1.21.md). Der dokumentierte Aufbau mit AZ-Delivery Dev Kit C / ESP32-WROOM-32 bleibt ebenfalls beschrieben. [Schaltplan](hardware/wiring.svg), [Gehäuse-STL](hardware/enclosure.stl), [Aufbau](hardware/README.md).
 
 ## Ersteinrichtung
 
@@ -64,10 +64,10 @@ Der MQTT-Host ist ein Hostname ohne `http://`. Rückmeldungen: QoS 1, retained. 
 
 ## Entwicklung und Updates
 
-Der Entwicklungsstand **0.1.21-dev** übernimmt die Stabilitätskorrekturen aus
-0.1.20 ohne dessen zusätzliche Entwicklungsaufzeichnung oder Mac-Beobachter.
-Das [Betriebslogging](docs/operating-firmware-2026-12-07.md) ist auf aktuelle
-Status-/Fehlerdaten im RAM und normale Live-Meldungen begrenzt.
+Die stabile Version **0.1.21** übernimmt die Stabilitätskorrekturen aus 0.1.20
+ohne zusätzliche Entwicklungsaufzeichnung oder Mac-Beobachter. Das Betriebslogging
+ist auf aktuelle Status-/Fehlerdaten im RAM und normale Live-Meldungen begrenzt.
+[Versionshinweise und Geräteprüfung](docs/release-0.1.21.md).
 
 [Entwicklungs-/Releaseplan](docs/releases.md), [Lizenzhinweise](THIRD_PARTY_NOTICES.md), [Änderungsprotokoll](CHANGELOG.md).
 
